@@ -23,3 +23,10 @@ In Phase 1, executable Vitest suites verify:
 - `apps/api/tests/app.test.ts`: `GET /health` (`200 OK`) and `GET /ready` (`200 OK` when database check passes; `503 Service Unavailable` when database check returns `false` or throws).
 - `apps/judge-worker/tests/index.test.ts`: Worker runtime initialization, queue configuration detection, and graceful shutdown readiness transitions.
 - `apps/web/tests/page.test.ts`: Web workspace test runner entry point.
+
+## 4. Phases 6–8 Test Suites
+
+- `apps/api/tests/submissions.test.ts`: Phase 6 submission creation, XOR validation, idempotency, cancellation, IDOR/admin access, hidden test masking, pagination, rate limiting, and queue outage `503`.
+- `apps/judge-worker/tests/worker-queue.test.ts`: Phase 7 fail-closed sandbox, forged payload DLQ, duplicate delivery, concurrent claim, transient crash backoff/DLQ, and `RUN` vs `SUBMIT` isolation.
+- `apps/judge-worker/tests/runners-comparator.test.ts`: Phase 8 C++20 & Node.js 22 runners, comparison modes, partial-test protection, and verdict precedence.
+- `apps/judge-worker/tests/security.test.ts`: Command injection, path traversal, symlink escape, oversized payload, container policy, log injection, and forged job tests.

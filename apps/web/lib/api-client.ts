@@ -6,15 +6,25 @@ import {
   adminReplaceTestCasesResponseSchema,
   apiErrorResponseSchema,
   authSessionResponseSchema,
+  cancelSubmissionResponseSchema,
   createProblemRequestSchema,
+  createRunRequestSchema,
+  createRunResponseSchema,
+  createSubmissionRequestSchema,
+  createSubmissionResponseSchema,
   loginRequestSchema,
   logoutResponseSchema,
   problemListQuerySchema,
   problemListResponseSchema,
   problemSlugSchema,
+  problemSubmissionListQuerySchema,
   publicProblemDetailResponseSchema,
   registerRequestSchema,
   replaceProblemTestCasesRequestSchema,
+  submissionDetailResponseSchema,
+  submissionListQuerySchema,
+  submissionListResponseSchema,
+  submissionStatusResponseSchema,
   updateProblemRequestSchema,
   type AdminProblemDetailDto,
   type AdminProblemLifecycleResponse,
@@ -23,14 +33,24 @@ import {
   type AdminReplaceTestCasesResponse,
   type ApiErrorCode,
   type AuthenticatedUserDto,
+  type CancelSubmissionResponse,
   type CreateProblemRequest,
+  type CreateRunRequest,
+  type CreateRunResponse,
+  type CreateSubmissionRequest,
+  type CreateSubmissionResponse,
   type LoginRequest,
   type LogoutResponse,
   type ProblemListQuery,
   type ProblemListResponse,
+  type ProblemSubmissionListQuery,
   type PublicProblemDetailContractDto,
   type RegisterRequest,
   type ReplaceProblemTestCasesRequest,
+  type SubmissionDetailContractDto,
+  type SubmissionListQuery,
+  type SubmissionListResponse,
+  type SubmissionStatusResponse,
   type UpdateProblemRequest,
 } from '@devarena/api-contracts';
 
@@ -343,6 +363,124 @@ export function createApiClient(options: ApiClientOptions = {}) {
         (data) => adminProblemLifecycleResponseSchema.parse(data),
       );
       return result.problem;
+    },
+
+    async createSubmission(
+      input: CreateSubmissionRequest,
+      idempotencyKey?: string,
+    ): Promise<CreateSubmissionResponse> {
+      const validated = createSubmissionRequestSchema.parse(input);
+      return await requestJson(
+        '/api/v1/submissions',
+        {
+          method: 'POST',
+          headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {},
+          body: JSON.stringify(validated),
+        },
+        (data) => createSubmissionResponseSchema.parse(data),
+      );
+    },
+
+    async createRun(input: CreateRunRequest, idempotencyKey?: string): Promise<CreateRunResponse> {
+      const validated = createRunRequestSchema.parse(input);
+      return await requestJson(
+        '/api/v1/runs',
+        {
+          method: 'POST',
+          headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {},
+          body: JSON.stringify(validated),
+        },
+        (data) => createRunResponseSchema.parse(data),
+      );
+    },
+
+    async getSubmissionById(
+      submissionId: string,
+      cookieHeader?: string,
+    ): Promise<SubmissionDetailContractDto> {
+      const result = await requestJson(
+        `/api/v1/submissions/${encodeURIComponent(submissionId)}`,
+        {
+          method: 'GET',
+          ...(cookieHeader ? { headers: { Cookie: cookieHeader } } : {}),
+        },
+        (data) => submissionDetailResponseSchema.parse(data),
+      );
+      return result.submission;
+    },
+
+    async cancelSubmission(submissionId: string): Promise<CancelSubmissionResponse> {
+      return await requestJson(
+        `/api/v1/submissions/${encodeURIComponent(submissionId)}/cancel`,
+        {
+          method: 'POST',
+        },
+        (data) => cancelSubmissionResponseSchema.parse(data),
+      );
+    },
+
+    async getSubmissionStatus(
+      submissionId: string,
+      cookieHeader?: string,
+    ): Promise<SubmissionStatusResponse> {
+      return await requestJson(
+        `/api/v1/submissions/${encodeURIComponent(submissionId)}/status`,
+        {
+          method: 'GET',
+          ...(cookieHeader ? { headers: { Cookie: cookieHeader } } : {}),
+        },
+        (data) => submissionStatusResponseSchema.parse(data),
+      );
+    },
+
+    async listMySubmissions(
+      query: Partial<SubmissionListQuery> = {},
+      cookieHeader?: string,
+    ): Promise<SubmissionListResponse> {
+      const validatedQuery = submissionListQuerySchema.parse(query);
+      const qs = buildQueryString({
+        page: validatedQuery.page,
+        pageSize: validatedQuery.pageSize,
+        problemSlug: validatedQuery.problemSlug,
+        problemId: validatedQuery.problemId,
+        languageSlug: validatedQuery.languageSlug,
+        status: validatedQuery.status,
+        mode: validatedQuery.mode,
+      });
+
+      return await requestJson(
+        `/api/v1/users/me/submissions${qs}`,
+        {
+          method: 'GET',
+          ...(cookieHeader ? { headers: { Cookie: cookieHeader } } : {}),
+        },
+        (data) => submissionListResponseSchema.parse(data),
+      );
+    },
+
+    async listProblemSubmissions(
+      slug: string,
+      query: Partial<ProblemSubmissionListQuery> = {},
+      cookieHeader?: string,
+    ): Promise<SubmissionListResponse> {
+      const validatedSlug = problemSlugSchema.parse(slug);
+      const validatedQuery = problemSubmissionListQuerySchema.parse(query);
+      const qs = buildQueryString({
+        page: validatedQuery.page,
+        pageSize: validatedQuery.pageSize,
+        languageSlug: validatedQuery.languageSlug,
+        status: validatedQuery.status,
+        scope: validatedQuery.scope,
+      });
+
+      return await requestJson(
+        `/api/v1/problems/${encodeURIComponent(validatedSlug)}/submissions${qs}`,
+        {
+          method: 'GET',
+          ...(cookieHeader ? { headers: { Cookie: cookieHeader } } : {}),
+        },
+        (data) => submissionListResponseSchema.parse(data),
+      );
     },
   };
 }

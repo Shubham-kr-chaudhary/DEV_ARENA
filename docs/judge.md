@@ -112,3 +112,9 @@ Local development preserves the asynchronous queue and worker boundary:
 
 - `apps/api` publishes jobs to a local SQS-compatible queue (ElasticMQ / LocalStack) or local queue adapter.
 - `apps/judge-worker` consumes jobs in a separate process/container and executes them through the `LanguageRunner` pipeline—never inside `apps/api`.
+
+## 8. Phase 7–8 Implemented Worker Modules
+
+- `apps/judge-worker/src/worker/judge-worker.service.ts`: `JudgeWorkerOrchestrator` enforcing DB-authoritative validation, atomic claims, retry/DLQ bounds, and post-persistence acknowledgement.
+- `apps/judge-worker/src/languages/language-runner.ts`: Pinned C++20 (`GCC 14.2.0`) and JavaScript (`Node.js 22.14.0 LTS`) runners.
+- `apps/judge-worker/src/comparator/output-comparator.ts` & `src/verdict/verdict-evaluator.ts`: Explicit deterministic comparison modes and strict verdict precedence.

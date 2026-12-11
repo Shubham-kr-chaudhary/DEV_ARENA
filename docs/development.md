@@ -104,3 +104,8 @@ Use focused feature branches off `main`:
 - `feature/aws`
 
 Follow Conventional Commits (`feat:`, `fix:`, `docs:`, `test:`, `refactor:`, `chore:`).
+
+## Phases 6–8 Local Behavior & Fail-Closed Guarantee
+
+- `SANDBOX_MODE` defaults to `fail_closed` (`WORKER_MAX_ATTEMPTS=3`). Local development without a verified Linux sandbox (`nsjail`/cgroups v2/seccomp-BPF or gVisor/Firecracker) fails closed with `INTERNAL_ERROR` rather than executing untrusted code on the host.
+- Pinned runtime definitions live in `infra/judge/runtimes.json` and the default-deny seccomp allowlist lives in `infra/judge/seccomp-profile.json`.

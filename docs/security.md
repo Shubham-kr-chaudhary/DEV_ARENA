@@ -83,3 +83,9 @@ sequenceDiagram
 
 1. **Worker Database Access vs. Signed Internal Callback**: Whether `apps/judge-worker` connects to RDS PostgreSQL using a restricted database role (`SELECT` on `TestCase`/`Problem`/`Submission`, `INSERT/UPDATE` on `Submission`/`SubmissionTestResult` only) or fetches jobs and posts results via an HMAC-signed internal API endpoint on `apps/api`. Both options preserve the sandbox boundary because the untrusted child process runs with `CLONE_NEWNET` and cleared environment variables; final selection will be locked at the start of Phase 7.
 2. **Seccomp Profile Tuning for Node.js 22 V8 Isolates**: Exact syscall allowlist for Node.js 22 (`epoll_pwait`, `futex`, `mmap`, `mprotect`, `clone3` for V8 worker threads) will be validated against the Judge Security Corpus in Phase 8.
+
+## 7. Phase 7–8 Implemented Sandbox Policy Guards
+
+- `apps/judge-worker/src/sandbox/workspace-guard.ts` blocks shell binaries, path traversal, null bytes, symlinks, and oversized payloads.
+- `apps/judge-worker/src/sandbox/hardened-spec.ts` enforces non-root `65534:65534`, `networkMode: 'none'`, `readOnlyRootfs: true`, `cap-drop: ALL`, `noNewPrivileges: true`, zero host mounts, zero Docker socket, non-floating pinned images, and clean environment variables.
+- `apps/judge-worker/src/logger.ts` strips control characters to prevent log injection and automatically redacts secrets, source code, and hidden test payloads.

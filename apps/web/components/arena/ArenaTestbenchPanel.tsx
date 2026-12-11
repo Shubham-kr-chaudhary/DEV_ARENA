@@ -18,6 +18,8 @@ export interface ArenaTestbenchPanelProps {
   readonly onCustomInputChange: (nextInput: string) => void;
   readonly onCopySampleToCustom: (sampleInput: string) => void;
   readonly executionNotice: ArenaExecutionStageNotice | null;
+  readonly isPollingStatus?: boolean | undefined;
+  readonly onRefreshStatus?: ((submissionId: string) => void) | undefined;
 }
 
 export function ArenaTestbenchPanel({
@@ -30,6 +32,8 @@ export function ArenaTestbenchPanel({
   onCustomInputChange,
   onCopySampleToCustom,
   executionNotice,
+  isPollingStatus = false,
+  onRefreshStatus,
 }: ArenaTestbenchPanelProps) {
   const selectedSample =
     sampleTestCases.find((tc) => tc.sequence === selectedSampleSequence) ?? sampleTestCases[0];
@@ -47,12 +51,20 @@ export function ArenaTestbenchPanel({
     activeTab === 'output'
       ? 'bg-zinc-800 text-zinc-50'
       : 'text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200';
-  const noticeDotClass =
-    executionNotice?.kind === 'validation_error' ? 'bg-rose-400' : 'bg-amber-400';
-  const noticeBoxClass =
-    executionNotice?.kind === 'validation_error'
-      ? 'border-rose-800/90 bg-rose-950/40 text-rose-200'
-      : 'border-amber-800/90 bg-amber-950/30 text-amber-100';
+  const isErrorNotice =
+    executionNotice?.kind === 'validation_error' || executionNotice?.kind === 'api_error';
+  const isQueuedNotice =
+    executionNotice?.kind === 'submission_queued' || executionNotice?.kind === 'run_queued';
+
+  let noticeDotClass = 'bg-amber-400';
+  let noticeBoxClass = 'border-amber-800/90 bg-amber-950/30 text-amber-100';
+  if (isErrorNotice) {
+    noticeDotClass = 'bg-rose-400';
+    noticeBoxClass = 'border-rose-800/90 bg-rose-950/40 text-rose-200';
+  } else if (isQueuedNotice) {
+    noticeDotClass = 'bg-sky-400';
+    noticeBoxClass = 'border-sky-800/90 bg-sky-950/35 text-sky-100';
+  }
 
   return (
     <section
@@ -246,6 +258,43 @@ export function ArenaTestbenchPanel({
                     </span>
                   </div>
                   <p className="leading-relaxed text-zinc-200">{executionNotice.summary}</p>
+                  {executionNotice.submissionId ? (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-zinc-800 bg-zinc-950/80 px-2.5 py-2 font-mono text-[11px] text-zinc-300">
+                      <div className="flex flex-wrap items-center gap-3">
+                        <span>ID: {executionNotice.submissionId}</span>
+                        <span>Status: {executionNotice.submissionStatus ?? 'QUEUED'}</span>
+                        {executionNotice.queuedAt ? (
+                          <span>Queued: {executionNotice.queuedAt}</span>
+                        ) : null}
+                        {executionNotice.passedTests !== undefined &&
+                        executionNotice.totalTests !== undefined ? (
+                          <span>
+                            Tests: {executionNotice.passedTests}/{executionNotice.totalTests}
+                          </span>
+                        ) : null}
+                        {executionNotice.executionTimeMs !== undefined ? (
+                          <span>Time: {executionNotice.executionTimeMs} ms</span>
+                        ) : null}
+                        {executionNotice.memoryUsedKb !== undefined ? (
+                          <span>Memory: {executionNotice.memoryUsedKb} KB</span>
+                        ) : null}
+                      </div>
+                      {onRefreshStatus ? (
+                        <button
+                          type="button"
+                          disabled={isPollingStatus}
+                          onClick={() => {
+                            if (executionNotice.submissionId) {
+                              onRefreshStatus(executionNotice.submissionId);
+                            }
+                          }}
+                          className="rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[11px] font-medium text-zinc-200 hover:border-zinc-500 hover:text-white disabled:opacity-50"
+                        >
+                          {isPollingStatus ? 'Refreshing...' : 'Refresh Status'}
+                        </button>
+                      ) : null}
+                    </div>
+                  ) : null}
                   {executionNotice.stdinPreview.trim().length > 0 ? (
                     <div>
                       <span className="text-[11px] font-medium uppercase tracking-wider text-zinc-400">
@@ -262,13 +311,15 @@ export function ArenaTestbenchPanel({
           ) : (
             <div className="rounded-lg border border-zinc-800 bg-zinc-900/30 p-4 text-xs text-zinc-400">
               <p className="font-medium text-zinc-200">
-                Execution Console Ready (Phase 5 Workspace Boundary)
+                Submission Console Ready (Phase 6 Persistence &amp; Status Tracking)
               </p>
               <p className="mt-1 leading-relaxed">
-                Select a sample test case or edit custom <code className="font-mono">stdin</code>.
-                Code execution via <code className="font-mono">POST /api/v1/runs</code>, official
-                submission queueing via <code className="font-mono">POST /api/v1/submissions</code>,
-                and sandboxed judge evaluation will be connected in Phase 6.
+                Click <strong className="text-zinc-200">Submit Solution</strong> or{' '}
+                <strong className="text-zinc-200">Run Sample Tests</strong> to persist a{' '}
+                <code className="font-mono">QUEUED</code> record via{' '}
+                <code className="font-mono">/api/v1/submissions</code> or{' '}
+                <code className="font-mono">/api/v1/runs</code>. Sandboxed execution and judge
+                verdicts will be enabled in Phase 7.
               </p>
             </div>
           )

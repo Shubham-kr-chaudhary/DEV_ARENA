@@ -11,6 +11,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
+import { ApiClientError, apiClient } from '../../lib/api-client';
 import { DEFAULT_DRAFT_SAVE_DEBOUNCE_MS, saveArenaCodeDraft } from '../../lib/arena-storage';
 import {
   ARENA_LANGUAGES,
@@ -19,6 +20,8 @@ import {
 } from '../../lib/arena-templates';
 import {
   buildPhase5ExecutionStageNotice,
+  buildQueuedSubmissionNotice,
+  buildSubmissionApiErrorNotice,
   computeUtf8ByteLength,
   initializeArenaWorkspaceState,
   resetArenaLanguageToTemplate,
@@ -75,6 +78,8 @@ export function CodingArenaWorkspace({ problem, currentUser }: CodingArenaWorksp
   );
   const [activeTestTab, setActiveTestTab] = useState<ArenaTestTab>('sample');
   const [executionNotice, setExecutionNotice] = useState<ArenaExecutionStageNotice | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
+  const [isPollingStatus, setIsPollingStatus] = useState<boolean>(false);
 
   const [fontSize, setFontSize] = useState<number>(14);
   const [cursorPosition, setCursorPosition] = useState<CursorPosition>({
@@ -102,6 +107,64 @@ export function CodingArenaWorkspace({ problem, currentUser }: CodingArenaWorksp
       }
     };
   }, []);
+
+  const activeSubmissionId = executionNotice?.submissionId;
+  const activeSubmissionTerminal = executionNotice?.isTerminal ?? true;
+
+  useEffect(() => {
+    if (!activeSubmissionId || activeSubmissionTerminal) {
+      return;
+    }
+
+    let cancelled = false;
+    let pollCount = 0;
+    const maxAutoPolls = 10;
+
+    const timerId = window.setInterval(() => {
+      if (cancelled || pollCount >= maxAutoPolls) {
+        window.clearInterval(timerId);
+        return;
+      }
+      pollCount += 1;
+
+      apiClient
+        .getSubmissionStatus(activeSubmissionId)
+        .then((status) => {
+          if (cancelled) {
+            return;
+          }
+          setExecutionNotice((prev) =>
+            prev && prev.submissionId === activeSubmissionId
+              ? {
+                  ...prev,
+                  submissionStatus: status.status,
+                  isTerminal: status.isTerminal,
+                  executionTimeMs: status.executionTimeMs,
+                  memoryUsedKb: status.memoryUsedKb,
+                  passedTests: status.passedTests,
+                  totalTests: status.totalTests,
+                  errorMessage: status.errorMessage,
+                  title:
+                    prev.action === 'submit'
+                      ? `Submission Status: ${status.status}`
+                      : `Sample Run Status: ${status.status}`,
+                }
+              : prev,
+          );
+          if (status.isTerminal) {
+            window.clearInterval(timerId);
+          }
+        })
+        .catch(() => {
+          window.clearInterval(timerId);
+        });
+    }, 3000);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(timerId);
+    };
+  }, [activeSubmissionId, activeSubmissionTerminal]);
 
   const handleCodeChange = useCallback(
     (nextValue: string) => {
@@ -210,7 +273,11 @@ export function CodingArenaWorkspace({ problem, currentUser }: CodingArenaWorksp
     setMobilePane('testbench');
   }
 
-  function handleStageExecution(action: 'run_samples' | 'run_custom' | 'submit') {
+  async function handleStageExecution(action: 'run_samples' | 'run_custom' | 'submit') {
+    if (isSubmitting) {
+      return;
+    }
+
     if (debounceTimerRef.current !== null) {
       window.clearTimeout(debounceTimerRef.current);
       debounceTimerRef.current = null;
@@ -231,7 +298,7 @@ export function CodingArenaWorkspace({ problem, currentUser }: CodingArenaWorksp
     const stdinPreview =
       action === 'run_custom' ? customInput : (selectedSample?.input ?? customInput);
 
-    const notice = buildPhase5ExecutionStageNotice({
+    const preflightNotice = buildPhase5ExecutionStageNotice({
       action,
       problem,
       languageSlug: selectedLanguage,
@@ -239,10 +306,159 @@ export function CodingArenaWorkspace({ problem, currentUser }: CodingArenaWorksp
       stdinPreview,
     });
 
-    setExecutionNotice(notice);
+    if (preflightNotice.kind === 'validation_error') {
+      setExecutionNotice(preflightNotice);
+      setActiveTestTab('output');
+      if (mobilePane === 'problem') {
+        setMobilePane('testbench');
+      }
+      return;
+    }
+
+    if (action === 'run_custom') {
+      setExecutionNotice({
+        ...preflightNotice,
+        title: 'Custom Input Execution Deferred to Phase 7',
+        summary:
+          'Custom standard input execution is deferred to the Phase 7 judging engine. Use Run Sample Tests or Submit Solution to persist a QUEUED record now.',
+      });
+      setActiveTestTab('output');
+      if (mobilePane === 'problem') {
+        setMobilePane('testbench');
+      }
+      return;
+    }
+
+    if (!currentUser) {
+      setExecutionNotice(
+        buildSubmissionApiErrorNotice({
+          action,
+          problem,
+          languageSlug: selectedLanguage,
+          sourceCode: currentCode,
+          stdinPreview,
+          title: 'Sign in required',
+          summary:
+            'Please sign in to submit code or create a sample run. Your local editor draft has been preserved.',
+        }),
+      );
+      setActiveTestTab('output');
+      if (mobilePane === 'problem') {
+        setMobilePane('testbench');
+      }
+      return;
+    }
+
+    setIsSubmitting(true);
     setActiveTestTab('output');
     if (mobilePane === 'problem') {
       setMobilePane('testbench');
+    }
+
+    try {
+      const idempotencyKey =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? `arena-${action}-${crypto.randomUUID()}`
+          : `arena-${action}-${Date.now()}`;
+
+      if (action === 'submit') {
+        const result = await apiClient.createSubmission(
+          {
+            problemSlug: problem.slug,
+            languageSlug: selectedLanguage,
+            sourceCode: currentCode,
+            mode: 'PRACTICE',
+          },
+          idempotencyKey,
+        );
+        setExecutionNotice(
+          buildQueuedSubmissionNotice({
+            action: 'submit',
+            problem,
+            languageSlug: selectedLanguage,
+            sourceCode: currentCode,
+            stdinPreview,
+            submissionId: result.submission.id,
+            submissionStatus: result.submission.status,
+            queuedAt: result.submission.queuedAt,
+          }),
+        );
+      } else {
+        const result = await apiClient.createRun(
+          {
+            problemSlug: problem.slug,
+            languageSlug: selectedLanguage,
+            sourceCode: currentCode,
+          },
+          idempotencyKey,
+        );
+        setExecutionNotice(
+          buildQueuedSubmissionNotice({
+            action: 'run_samples',
+            problem,
+            languageSlug: selectedLanguage,
+            sourceCode: currentCode,
+            stdinPreview,
+            submissionId: result.run.id,
+            submissionStatus: result.run.status,
+            queuedAt: result.run.queuedAt,
+          }),
+        );
+      }
+    } catch (error) {
+      const message =
+        error instanceof ApiClientError
+          ? error.message
+          : 'Unable to reach the submission API. Please check your connection and try again.';
+      setExecutionNotice(
+        buildSubmissionApiErrorNotice({
+          action,
+          problem,
+          languageSlug: selectedLanguage,
+          sourceCode: currentCode,
+          stdinPreview,
+          title: 'Submission request failed',
+          summary: message,
+        }),
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
+
+  async function handleRefreshSubmissionStatus(submissionId: string) {
+    if (isPollingStatus) {
+      return;
+    }
+    setIsPollingStatus(true);
+    try {
+      const status = await apiClient.getSubmissionStatus(submissionId);
+      setExecutionNotice((prev) =>
+        prev && prev.submissionId === submissionId
+          ? {
+              ...prev,
+              submissionStatus: status.status,
+              isTerminal: status.isTerminal,
+              executionTimeMs: status.executionTimeMs,
+              memoryUsedKb: status.memoryUsedKb,
+              passedTests: status.passedTests,
+              totalTests: status.totalTests,
+              errorMessage: status.errorMessage,
+              title:
+                prev.action === 'submit'
+                  ? `Submission Status: ${status.status}`
+                  : `Sample Run Status: ${status.status}`,
+            }
+          : prev,
+      );
+    } catch (error) {
+      const message =
+        error instanceof ApiClientError
+          ? error.message
+          : 'Unable to refresh submission status right now.';
+      setExecutionNotice((prev) => (prev ? { ...prev, summary: message } : prev));
+    } finally {
+      setIsPollingStatus(false);
     }
   }
 
@@ -332,10 +548,11 @@ export function CodingArenaWorkspace({ problem, currentUser }: CodingArenaWorksp
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() =>
-              handleStageExecution(activeTestTab === 'custom' ? 'run_custom' : 'run_samples')
-            }
-            className="inline-flex items-center gap-1.5 rounded-md border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs font-medium text-zinc-100 transition hover:border-zinc-500 hover:bg-zinc-800"
+            disabled={isSubmitting}
+            onClick={() => {
+              void handleStageExecution(activeTestTab === 'custom' ? 'run_custom' : 'run_samples');
+            }}
+            className="inline-flex items-center gap-1.5 rounded-md border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs font-medium text-zinc-100 transition hover:border-zinc-500 hover:bg-zinc-800 disabled:opacity-50"
           >
             <IconPlay className="h-3.5 w-3.5 text-emerald-400" />
             <span>{activeTestTab === 'custom' ? 'Run Custom Input' : 'Run Sample Tests'}</span>
@@ -343,11 +560,14 @@ export function CodingArenaWorkspace({ problem, currentUser }: CodingArenaWorksp
 
           <button
             type="button"
-            onClick={() => handleStageExecution('submit')}
-            className="inline-flex items-center gap-1.5 rounded-md bg-white px-3.5 py-1.5 text-xs font-semibold text-zinc-950 transition hover:bg-zinc-200"
+            disabled={isSubmitting}
+            onClick={() => {
+              void handleStageExecution('submit');
+            }}
+            className="inline-flex items-center gap-1.5 rounded-md bg-white px-3.5 py-1.5 text-xs font-semibold text-zinc-950 transition hover:bg-zinc-200 disabled:opacity-50"
           >
             <IconSend className="h-3.5 w-3.5" />
-            <span>Submit Solution</span>
+            <span>{isSubmitting ? 'Submitting...' : 'Submit Solution'}</span>
           </button>
 
           {currentUser ? (
@@ -572,6 +792,10 @@ export function CodingArenaWorkspace({ problem, currentUser }: CodingArenaWorksp
               onCustomInputChange={handleCustomInputChange}
               onCopySampleToCustom={handleUseInputAsCustom}
               executionNotice={executionNotice}
+              isPollingStatus={isPollingStatus}
+              onRefreshStatus={(submissionId) => {
+                void handleRefreshSubmissionStatus(submissionId);
+              }}
             />
           </div>
 
