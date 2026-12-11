@@ -74,3 +74,9 @@ All `/api/v1/admin/*` endpoints require an authenticated session with `role === 
   }
 }
 ```
+
+## 5. Phase 6 Submission Polling & Cancellation Endpoints
+
+- `POST /api/v1/submissions/:id/cancel` (Owner / `ADMIN`, `200 OK`): Atomically cancels a `QUEUED` submission (`QUEUED -> CANCELLED`); terminal submissions reject cancellation with `409 CONFLICT`.
+- `GET /api/v1/submissions/:id/status` (Owner / `ADMIN`, `200 OK`, 120 req/min/user): Lightweight polling response omitting `sourceCode` and `testResults`; includes result metrics only when populated.
+- `GET /api/v1/problems/:slug/submissions` (`USER` / `ADMIN`, `200 OK`, 60 req/min/user): Paginated official (`source = SUBMIT`) history for a problem (`scope=all` requires `ADMIN`).

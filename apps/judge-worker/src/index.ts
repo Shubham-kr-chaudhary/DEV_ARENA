@@ -59,3 +59,79 @@ if (isMainModule) {
   process.on('SIGTERM', () => handleSignal('SIGTERM'));
   process.on('SIGINT', () => handleSignal('SIGINT'));
 }
+
+export {
+  compareOutputs,
+  normalizeLineEndings,
+  type OutputComparisonResult,
+} from './comparator/output-comparator.js';
+export {
+  LanguageRunnerRegistry,
+  PINNED_LANGUAGE_RUNTIMES,
+  type LanguageRunner,
+  type LanguageRunnerCompileResult,
+  type PinnedLanguageRuntimeSpec,
+} from './languages/language-runner.js';
+export {
+  createJudgeLogger,
+  redactSensitiveFields,
+  sanitizeLogString,
+  type JudgeLogger,
+  type LogLevel,
+  type StructuredLogEntry,
+} from './logger.js';
+export {
+  InMemoryJudgeQueue,
+  InvalidJobMessageError,
+  parseAndValidateJudgeJobMessage,
+  UnconfiguredQueueAdapter,
+  type JudgeQueueConsumerPort,
+} from './queue/queue.port.js';
+export {
+  assertHardenedSandboxSpec,
+  buildHardenedContainerSpec,
+  SandboxPolicyViolationError,
+  type HardenedContainerSpec,
+} from './sandbox/hardened-spec.js';
+export {
+  FailClosedSandboxExecutor,
+  type SandboxAvailabilityResult,
+  type SandboxExecutorPort,
+} from './sandbox/sandbox.port.js';
+export {
+  ALLOWED_SOURCE_FILENAMES,
+  assertAllowlistedSourceFileName,
+  assertBoundedPayloadSizes,
+  assertSafeArgv,
+  MAX_SOURCE_BYTES,
+  MAX_STDIN_BYTES,
+  resolveSafeWorkspacePath,
+  WorkspaceSecurityError,
+} from './sandbox/workspace-guard.js';
+export type {
+  ComparisonMode,
+  ExecutionMode,
+  JudgeFinalizationInput,
+  JudgeJobMessage,
+  JudgeQueueDelivery,
+  JudgeSubmissionBundle,
+  JudgeTestCaseRecord,
+  JudgeTestCaseVerdictRecord,
+  SandboxExecutionOutcome,
+  SandboxExecutionRequest,
+  SandboxResourceLimits,
+  SubmissionSource,
+  SubmissionStatus,
+  SupportedLanguageSlug,
+} from './types.js';
+export {
+  classifySingleTestOutcome,
+  evaluateAggregateVerdict,
+  type EvaluatedSubmissionVerdict,
+} from './verdict/verdict-evaluator.js';
+export {
+  JudgeWorkerOrchestrator,
+  type DeliveryProcessingOutcome,
+  type JudgeDataStorePort,
+  type JudgeWorkerOrchestratorDeps,
+} from './worker/judge-worker.service.js';

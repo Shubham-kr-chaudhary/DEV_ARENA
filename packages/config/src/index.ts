@@ -95,6 +95,8 @@ const workerConfigSchema = z
     WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(64).default(2),
     WORKER_POLL_WAIT_SECONDS: z.coerce.number().int().min(1).max(20).default(20),
     WORKER_HEALTH_PORT: z.coerce.number().int().min(1).max(65535).default(4001),
+    WORKER_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(10).default(3),
+    SANDBOX_MODE: z.enum(['fail_closed', 'nsjail_linux', 'firecracker']).default('fail_closed'),
   })
   .superRefine((config, ctx) => {
     if (config.NODE_ENV === 'production' && !config.SQS_QUEUE_URL) {

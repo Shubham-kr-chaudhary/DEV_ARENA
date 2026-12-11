@@ -3,6 +3,8 @@ import {
   apiErrorResponseSchema,
   authSessionResponseSchema,
   createProblemRequestSchema,
+  createRunRequestSchema,
+  createSubmissionRequestSchema,
   healthResponseSchema,
   loginRequestSchema,
   logoutResponseSchema,
@@ -12,6 +14,7 @@ import {
   readinessResponseSchema,
   registerRequestSchema,
   replaceProblemTestCasesRequestSchema,
+  submissionStatusResponseSchema,
 } from '../src/index.js';
 
 describe('API contracts', () => {
@@ -216,5 +219,58 @@ describe('API contracts', () => {
         ],
       }),
     ).toThrow();
+  });
+
+  it('validates Phase 6 submission XOR identifiers, source, and polling contracts', () => {
+    const validBySlug = createSubmissionRequestSchema.parse({
+      problemSlug: 'two-sum-indices',
+      languageSlug: 'cpp',
+      sourceCode: 'int main() { return 0; }',
+    });
+    expect(validBySlug.mode).toBe('PRACTICE');
+
+    // Rejects providing both problemId and problemSlug
+    expect(() =>
+      createSubmissionRequestSchema.parse({
+        problemId: '10000000-0000-4000-8000-000000000001',
+        problemSlug: 'two-sum-indices',
+        languageSlug: 'cpp',
+        sourceCode: 'int main() {}',
+      }),
+    ).toThrow();
+
+    // Rejects missing language identifier
+    expect(() =>
+      createRunRequestSchema.parse({
+        problemSlug: 'two-sum-indices',
+        sourceCode: 'int main() {}',
+      }),
+    ).toThrow();
+
+    // Rejects whitespace-only sourceCode
+    expect(() =>
+      createSubmissionRequestSchema.parse({
+        problemSlug: 'two-sum-indices',
+        languageSlug: 'javascript',
+        sourceCode: '  \n ',
+      }),
+    ).toThrow();
+
+    // Validates lightweight QUEUED status polling response without result fields
+    const queuedStatus = submissionStatusResponseSchema.parse({
+      id: '9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d',
+      problemId: '10000000-0000-4000-8000-000000000001',
+      languageId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      source: 'SUBMIT',
+      mode: 'PRACTICE',
+      status: 'QUEUED',
+      isTerminal: false,
+      queuedAt: '2026-11-19T05:00:00.000Z',
+      startedAt: null,
+      finishedAt: null,
+      updatedAt: '2026-11-19T05:00:00.000Z',
+    });
+    expect(queuedStatus.status).toBe('QUEUED');
+    expect(queuedStatus.passedTests).toBeUndefined();
   });
 });

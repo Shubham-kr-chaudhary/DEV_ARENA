@@ -65,3 +65,8 @@ flowchart TB
    - `GET /health` verifies process liveness (`200 OK`).
    - `GET /ready` actively verifies downstream dependencies (`SELECT 1` against PostgreSQL) and returns `503 Service Unavailable` when dependencies are unreachable.
    - Graceful shutdown handlers (`SIGTERM`, `SIGINT`) stop accepting new requests/jobs and cleanly close database connections before exiting.
+
+## Phases 6–8 Execution & Fail-Closed Sandbox Boundary
+
+- `apps/api` persists validated `QUEUED` submissions and delegates enqueueing to `SubmissionQueuePort` (`NoOpSubmissionQueueAdapter` by default until AWS SQS is configured).
+- `apps/judge-worker` orchestrates job validation, atomic claim, language runner execution, deterministic comparison, and verdict finalization via `SandboxExecutorPort` (`FailClosedSandboxExecutor` by default so untrusted code never runs on the host or in unrestricted Docker).

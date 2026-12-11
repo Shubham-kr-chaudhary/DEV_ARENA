@@ -174,6 +174,61 @@ export interface UserSubmissionHistoryFilter {
   readonly contestId?: string | undefined;
 }
 
+export interface SubmissionProblemRefRecord {
+  readonly id: string;
+  readonly slug: string;
+  readonly title: string;
+}
+
+export interface SubmissionLanguageRefRecord {
+  readonly id: string;
+  readonly slug: string;
+  readonly name: string;
+  readonly version: string;
+}
+
+export interface SubmissionWithContextSummaryDto extends SubmissionSummaryDto {
+  readonly problem: SubmissionProblemRefRecord;
+  readonly language: SubmissionLanguageRefRecord;
+}
+
+export interface SubmissionDetailWithContextForActorDto extends SubmissionDetailForActorDto {
+  readonly problem: SubmissionProblemRefRecord;
+  readonly language: SubmissionLanguageRefRecord;
+}
+
+export interface SubmissionStatusViewDto {
+  readonly id: string;
+  readonly userId: string;
+  readonly problemId: string;
+  readonly languageId: string;
+  readonly source: SubmissionSource;
+  readonly mode: ExecutionMode;
+  readonly status: SubmissionStatus;
+  readonly score: number;
+  readonly passedTests: number;
+  readonly totalTests: number;
+  readonly executionTimeMs: number | null;
+  readonly memoryUsedKb: number | null;
+  readonly errorMessage: string | null;
+  readonly queuedAt: Date;
+  readonly startedAt: Date | null;
+  readonly finishedAt: Date | null;
+  readonly updatedAt: Date;
+}
+
+export interface ProblemSubmissionHistoryFilter {
+  readonly userId?: string | undefined;
+  readonly languageId?: string | undefined;
+  readonly status?: SubmissionStatus | undefined;
+  readonly mode?: ExecutionMode | undefined;
+}
+
+export interface TransitionSubmissionStatusOptions {
+  readonly errorMessage?: string | null | undefined;
+  readonly now?: Date | undefined;
+}
+
 const SUBMISSION_SUMMARY_SELECT = {
   id: true,
   userId: true,
@@ -193,6 +248,25 @@ const SUBMISSION_SUMMARY_SELECT = {
   finishedAt: true,
   createdAt: true,
   updatedAt: true,
+} as const;
+
+const SUBMISSION_WITH_CONTEXT_SELECT = {
+  ...SUBMISSION_SUMMARY_SELECT,
+  problem: {
+    select: {
+      id: true,
+      slug: true,
+      title: true,
+    },
+  },
+  language: {
+    select: {
+      id: true,
+      slug: true,
+      name: true,
+      version: true,
+    },
+  },
 } as const;
 
 export class SubmissionRepository {
@@ -640,6 +714,403 @@ export class SubmissionRepository {
       };
     } catch (error) {
       throw mapPrismaRepositoryError(error, 'Failed to list user submissions.');
+    }
+  }
+
+  /**
+   * Lightweight status-only lookup for polling endpoints.
+   * Enforces strict owner/admin authorization without loading sourceCode or testResults.
+   */
+  public async findSubmissionStatusForActor(
+    submissionId: string,
+    actor: RepositoryActor,
+  ): Promise<SubmissionStatusViewDto | null> {
+    try {
+      const submission = await this.prisma.submission.findUnique({
+        where: { id: submissionId },
+        select: {
+          id: true,
+          userId: true,
+          problemId: true,
+          languageId: true,
+          source: true,
+          mode: true,
+          status: true,
+          score: true,
+          passedTests: true,
+          totalTests: true,
+          executionTimeMs: true,
+          memoryUsedKb: true,
+          errorMessage: true,
+          queuedAt: true,
+          startedAt: true,
+          finishedAt: true,
+          updatedAt: true,
+        },
+      });
+
+      if (!submission) {
+        return null;
+      }
+
+      if (submission.userId !== actor.userId && actor.role !== 'ADMIN') {
+        throw new RepositoryError(
+          'FORBIDDEN',
+          'You do not have permission to view another user’s submission.',
+        );
+      }
+
+      return submission;
+    } catch (error) {
+      throw mapPrismaRepositoryError(error, 'Failed to fetch submission status.');
+    }
+  }
+
+  /**
+   * Retrieves a submission with problem/language metadata, strict IDOR ownership protection,
+   * and hidden test-case stripping for non-admin users.
+   */
+  public async findSubmissionDetailWithContextForActor(
+    submissionId: string,
+    actor: RepositoryActor,
+  ): Promise<SubmissionDetailWithContextForActorDto | null> {
+    try {
+      const submission = await this.prisma.submission.findUnique({
+        where: { id: submissionId },
+        select: {
+          ...SUBMISSION_WITH_CONTEXT_SELECT,
+          sourceCode: true,
+          errorMessage: true,
+          testResults: {
+            orderBy: {
+              testCase: {
+                sequence: 'asc',
+              },
+            },
+            select: {
+              id: true,
+              testCaseId: true,
+              status: true,
+              executionTimeMs: true,
+              memoryUsedKb: true,
+              actualOutput: true,
+              errorMessage: true,
+              testCase: {
+                select: {
+                  sequence: true,
+                  isPublic: true,
+                  input: true,
+                  expectedOutput: true,
+                },
+              },
+            },
+          },
+        },
+      });
+
+      if (!submission) {
+        return null;
+      }
+
+      if (submission.userId !== actor.userId && actor.role !== 'ADMIN') {
+        throw new RepositoryError(
+          'FORBIDDEN',
+          'You do not have permission to view another user’s submission.',
+        );
+      }
+
+      const isAdmin = actor.role === 'ADMIN';
+
+      const sanitizedTestResults: SubmissionTestResultViewDto[] = submission.testResults.map(
+        (tr) => {
+          const canRevealDetails = isAdmin || tr.testCase.isPublic === true;
+
+          return {
+            id: tr.id,
+            testCaseId: tr.testCaseId,
+            sequence: tr.testCase.sequence,
+            isPublic: tr.testCase.isPublic,
+            status: tr.status,
+            executionTimeMs: tr.executionTimeMs,
+            memoryUsedKb: tr.memoryUsedKb,
+            input: canRevealDetails ? tr.testCase.input : null,
+            expectedOutput: canRevealDetails ? tr.testCase.expectedOutput : null,
+            actualOutput: canRevealDetails ? tr.actualOutput : null,
+            errorMessage: canRevealDetails ? tr.errorMessage : null,
+          };
+        },
+      );
+
+      return {
+        id: submission.id,
+        userId: submission.userId,
+        problemId: submission.problemId,
+        languageId: submission.languageId,
+        contestId: submission.contestId,
+        status: submission.status,
+        source: submission.source,
+        mode: submission.mode,
+        score: submission.score,
+        passedTests: submission.passedTests,
+        totalTests: submission.totalTests,
+        executionTimeMs: submission.executionTimeMs,
+        memoryUsedKb: submission.memoryUsedKb,
+        queuedAt: submission.queuedAt,
+        startedAt: submission.startedAt,
+        finishedAt: submission.finishedAt,
+        createdAt: submission.createdAt,
+        updatedAt: submission.updatedAt,
+        problem: submission.problem,
+        language: submission.language,
+        sourceCode: submission.sourceCode,
+        errorMessage: submission.errorMessage,
+        testResults: sanitizedTestResults,
+      };
+    } catch (error) {
+      throw mapPrismaRepositoryError(error, 'Failed to fetch submission details.');
+    }
+  }
+
+  /**
+   * Lists official (`source = SUBMIT`) submissions for an authenticated user with problem
+   * and language metadata. RUN records are strictly excluded from official history.
+   */
+  public async listSubmissionsWithContextForUser(
+    userId: string,
+    filter?: UserSubmissionHistoryFilter,
+    paginationInput?: PaginationInput,
+  ): Promise<PaginatedResult<SubmissionWithContextSummaryDto>> {
+    const pagination = normalizePagination(paginationInput);
+    const where: Prisma.SubmissionWhereInput = {
+      userId,
+      source: 'SUBMIT',
+      ...(filter?.problemId !== undefined ? { problemId: filter.problemId } : {}),
+      ...(filter?.languageId !== undefined ? { languageId: filter.languageId } : {}),
+      ...(filter?.status !== undefined ? { status: filter.status } : {}),
+      ...(filter?.mode !== undefined ? { mode: filter.mode } : {}),
+      ...(filter?.contestId !== undefined ? { contestId: filter.contestId } : {}),
+    };
+
+    try {
+      const [items, totalItems] = await Promise.all([
+        this.prisma.submission.findMany({
+          where,
+          orderBy: { createdAt: 'desc' },
+          skip: pagination.skip,
+          take: pagination.take,
+          select: SUBMISSION_WITH_CONTEXT_SELECT,
+        }),
+        this.prisma.submission.count({ where }),
+      ]);
+
+      return {
+        items,
+        meta: buildPaginationMeta(pagination, totalItems),
+      };
+    } catch (error) {
+      throw mapPrismaRepositoryError(error, 'Failed to list user submissions.');
+    }
+  }
+
+  /**
+   * Lists official (`source = SUBMIT`) submissions for a specific problem with strict
+   * authorization: non-admin actors are always scoped to their own `actor.userId`.
+   */
+  public async listSubmissionsWithContextForProblem(
+    problemId: string,
+    actor: RepositoryActor,
+    filter?: ProblemSubmissionHistoryFilter,
+    paginationInput?: PaginationInput,
+  ): Promise<PaginatedResult<SubmissionWithContextSummaryDto>> {
+    const pagination = normalizePagination(paginationInput);
+    const scopedUserId = actor.role === 'ADMIN' ? filter?.userId : actor.userId;
+
+    const where: Prisma.SubmissionWhereInput = {
+      problemId,
+      source: 'SUBMIT',
+      ...(scopedUserId !== undefined ? { userId: scopedUserId } : {}),
+      ...(filter?.languageId !== undefined ? { languageId: filter.languageId } : {}),
+      ...(filter?.status !== undefined ? { status: filter.status } : {}),
+      ...(filter?.mode !== undefined ? { mode: filter.mode } : {}),
+    };
+
+    try {
+      const [items, totalItems] = await Promise.all([
+        this.prisma.submission.findMany({
+          where,
+          orderBy: { createdAt: 'desc' },
+          skip: pagination.skip,
+          take: pagination.take,
+          select: SUBMISSION_WITH_CONTEXT_SELECT,
+        }),
+        this.prisma.submission.count({ where }),
+      ]);
+
+      return {
+        items,
+        meta: buildPaginationMeta(pagination, totalItems),
+      };
+    } catch (error) {
+      throw mapPrismaRepositoryError(error, 'Failed to list problem submissions.');
+    }
+  }
+
+  /**
+   * Transitions a submission status atomically while enforcing the canonical state machine
+   * (`assertValidSubmissionStateTransition`) and recording lifecycle timestamps.
+   */
+  public async transitionSubmissionStatus(
+    submissionId: string,
+    targetStatus: SubmissionStatus,
+    options?: TransitionSubmissionStatusOptions,
+  ): Promise<SubmissionSummaryDto> {
+    const now = options?.now ?? new Date();
+
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        const current = await tx.submission.findUnique({
+          where: { id: submissionId },
+          select: {
+            id: true,
+            status: true,
+            startedAt: true,
+          },
+        });
+
+        if (!current) {
+          throw new RepositoryError('NOT_FOUND', `Submission not found: ${submissionId}`);
+        }
+
+        assertValidSubmissionStateTransition(current.status, targetStatus);
+
+        const isTerminal = isTerminalSubmissionStatus(targetStatus);
+        const startedAtUpdate =
+          targetStatus === 'RUNNING' && current.startedAt === null ? { startedAt: now } : {};
+        const finishedAtUpdate = isTerminal ? { finishedAt: now } : {};
+        const errorMessageUpdate =
+          options?.errorMessage !== undefined ? { errorMessage: options.errorMessage } : {};
+
+        return await tx.submission.update({
+          where: { id: submissionId },
+          data: {
+            status: targetStatus,
+            ...startedAtUpdate,
+            ...finishedAtUpdate,
+            ...errorMessageUpdate,
+          },
+          select: SUBMISSION_SUMMARY_SELECT,
+        });
+      });
+    } catch (error) {
+      throw mapPrismaRepositoryError(error, 'Failed to transition submission status.');
+    }
+  }
+
+  /**
+   * Cancels a `QUEUED` submission atomically if owned by the actor or requested by an ADMIN.
+   * Terminal submissions are immutable and reject cancellation with `INVALID_STATE_TRANSITION`.
+   */
+  public async cancelSubmissionForActor(
+    submissionId: string,
+    actor: RepositoryActor,
+    now: Date = new Date(),
+  ): Promise<SubmissionSummaryDto | null> {
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        const current = await tx.submission.findUnique({
+          where: { id: submissionId },
+          select: {
+            id: true,
+            userId: true,
+            status: true,
+          },
+        });
+
+        if (!current) {
+          return null;
+        }
+
+        if (current.userId !== actor.userId && actor.role !== 'ADMIN') {
+          throw new RepositoryError(
+            'FORBIDDEN',
+            'You do not have permission to cancel another user’s submission.',
+          );
+        }
+
+        assertValidSubmissionStateTransition(current.status, 'CANCELLED');
+
+        const updatedCount = await tx.submission.updateMany({
+          where: {
+            id: submissionId,
+            status: current.status,
+          },
+          data: {
+            status: 'CANCELLED',
+            finishedAt: now,
+          },
+        });
+
+        if (updatedCount.count !== 1) {
+          throw new RepositoryError(
+            'INVALID_STATE_TRANSITION',
+            'Submission status changed concurrently and could not be cancelled.',
+          );
+        }
+
+        return await tx.submission.findUnique({
+          where: { id: submissionId },
+          select: SUBMISSION_SUMMARY_SELECT,
+        });
+      });
+    } catch (error) {
+      throw mapPrismaRepositoryError(error, 'Failed to cancel submission.');
+    }
+  }
+
+  /**
+   * Recovers abandoned `RUNNING` submissions whose worker heartbeat/visibility expired.
+   * Re-queues submissions with remaining attempts (`judgeAttempts < maxAttempts`) and marks
+   * exhausted submissions as `INTERNAL_ERROR`.
+   */
+  public async reclaimStaleRunningSubmissions(
+    staleBefore: Date,
+    maxAttempts = 3,
+    now: Date = new Date(),
+  ): Promise<{ readonly requeuedCount: number; readonly failedCount: number }> {
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        const requeued = await tx.submission.updateMany({
+          where: {
+            status: 'RUNNING',
+            startedAt: { lt: staleBefore },
+            judgeAttempts: { lt: maxAttempts },
+          },
+          data: {
+            status: 'QUEUED',
+            startedAt: null,
+          },
+        });
+
+        const failed = await tx.submission.updateMany({
+          where: {
+            status: 'RUNNING',
+            startedAt: { lt: staleBefore },
+            judgeAttempts: { gte: maxAttempts },
+          },
+          data: {
+            status: 'INTERNAL_ERROR',
+            errorMessage: 'Judging timed out after exhausting maximum worker retry attempts.',
+            finishedAt: now,
+          },
+        });
+
+        return {
+          requeuedCount: requeued.count,
+          failedCount: failed.count,
+        };
+      });
+    } catch (error) {
+      throw mapPrismaRepositoryError(error, 'Failed to reclaim stale running submissions.');
     }
   }
 }

@@ -504,3 +504,285 @@ export const adminReplaceTestCasesResponseSchema = z.object({
 });
 
 export type AdminReplaceTestCasesResponse = z.infer<typeof adminReplaceTestCasesResponseSchema>;
+
+// Phase 6: Submission API & Lifecycle Contracts
+
+export const submissionStatusSchema = z.enum([
+  'QUEUED',
+  'RUNNING',
+  'ACCEPTED',
+  'WRONG_ANSWER',
+  'COMPILATION_ERROR',
+  'RUNTIME_ERROR',
+  'TIME_LIMIT_EXCEEDED',
+  'MEMORY_LIMIT_EXCEEDED',
+  'OUTPUT_LIMIT_EXCEEDED',
+  'INTERNAL_ERROR',
+  'CANCELLED',
+]);
+
+export type SubmissionStatusDto = z.infer<typeof submissionStatusSchema>;
+
+export const submissionSourceSchema = z.enum(['RUN', 'SUBMIT']);
+export type SubmissionSourceDto = z.infer<typeof submissionSourceSchema>;
+
+export const executionModeSchema = z.enum(['PRACTICE', 'CONTEST']);
+export type ExecutionModeDto = z.infer<typeof executionModeSchema>;
+
+export const languageSlugSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .min(1, 'Language slug is required')
+  .max(40, 'Language slug must be at most 40 characters')
+  .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'Language slug must be lowercase alphanumeric/kebab-case');
+
+export const idempotencyKeySchema = z
+  .string()
+  .trim()
+  .min(1, 'Idempotency key cannot be empty')
+  .max(128, 'Idempotency key must be at most 128 characters')
+  .regex(
+    /^[a-zA-Z0-9._:-]+$/,
+    'Idempotency key may only contain letters, digits, dots, underscores, colons, and hyphens',
+  );
+
+const nonEmptySourceCodeSchema = z
+  .string()
+  .refine((val) => val.trim().length > 0, { message: 'Source code cannot be empty' });
+
+function validateExactlyOneProblemAndLanguage(
+  data: {
+    readonly problemId?: string | undefined;
+    readonly problemSlug?: string | undefined;
+    readonly languageId?: string | undefined;
+    readonly languageSlug?: string | undefined;
+  },
+  ctx: z.RefinementCtx,
+): void {
+  const hasProblemId = data.problemId !== undefined;
+  const hasProblemSlug = data.problemSlug !== undefined;
+  if (hasProblemId === hasProblemSlug) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['problemId'],
+      message: 'Provide exactly one of problemId or problemSlug.',
+    });
+  }
+
+  const hasLanguageId = data.languageId !== undefined;
+  const hasLanguageSlug = data.languageSlug !== undefined;
+  if (hasLanguageId === hasLanguageSlug) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['languageId'],
+      message: 'Provide exactly one of languageId or languageSlug.',
+    });
+  }
+}
+
+export const createSubmissionRequestSchema = z
+  .object({
+    problemId: z.string().uuid('problemId must be a valid UUID').optional(),
+    problemSlug: problemSlugSchema.optional(),
+    languageId: z.string().uuid('languageId must be a valid UUID').optional(),
+    languageSlug: languageSlugSchema.optional(),
+    sourceCode: nonEmptySourceCodeSchema,
+    mode: executionModeSchema.default('PRACTICE'),
+    contestId: z.string().uuid('contestId must be a valid UUID').nullable().optional(),
+    idempotencyKey: idempotencyKeySchema.optional(),
+  })
+  .superRefine((data, ctx) => {
+    validateExactlyOneProblemAndLanguage(data, ctx);
+    if (data.mode === 'CONTEST' && !data.contestId) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['contestId'],
+        message: 'contestId is required when mode is CONTEST.',
+      });
+    }
+  });
+
+export type CreateSubmissionRequest = z.infer<typeof createSubmissionRequestSchema>;
+
+export const createRunRequestSchema = z
+  .object({
+    problemId: z.string().uuid('problemId must be a valid UUID').optional(),
+    problemSlug: problemSlugSchema.optional(),
+    languageId: z.string().uuid('languageId must be a valid UUID').optional(),
+    languageSlug: languageSlugSchema.optional(),
+    sourceCode: nonEmptySourceCodeSchema,
+    idempotencyKey: idempotencyKeySchema.optional(),
+  })
+  .superRefine((data, ctx) => {
+    validateExactlyOneProblemAndLanguage(data, ctx);
+  });
+
+export type CreateRunRequest = z.infer<typeof createRunRequestSchema>;
+
+export const submissionProblemRefSchema = z.object({
+  id: z.string().uuid(),
+  slug: z.string(),
+  title: z.string(),
+});
+
+export type SubmissionProblemRefDto = z.infer<typeof submissionProblemRefSchema>;
+
+export const submissionLanguageRefSchema = z.object({
+  id: z.string().uuid(),
+  slug: z.string(),
+  name: z.string(),
+  version: z.string(),
+});
+
+export type SubmissionLanguageRefDto = z.infer<typeof submissionLanguageRefSchema>;
+
+export const submissionSummaryContractSchema = z.object({
+  id: z.string().uuid(),
+  userId: z.string().uuid(),
+  problemId: z.string().uuid(),
+  languageId: z.string().uuid(),
+  contestId: z.string().uuid().nullable(),
+  status: submissionStatusSchema,
+  source: submissionSourceSchema,
+  mode: executionModeSchema,
+  score: z.number().int().min(0),
+  passedTests: z.number().int().min(0),
+  totalTests: z.number().int().min(0),
+  executionTimeMs: z.number().int().min(0).nullable(),
+  memoryUsedKb: z.number().int().min(0).nullable(),
+  queuedAt: z.string(),
+  startedAt: z.string().nullable(),
+  finishedAt: z.string().nullable(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  problem: submissionProblemRefSchema,
+  language: submissionLanguageRefSchema,
+});
+
+export type SubmissionSummaryContractDto = z.infer<typeof submissionSummaryContractSchema>;
+
+export const createSubmissionResponseSchema = z.object({
+  submission: submissionSummaryContractSchema,
+  created: z.boolean(),
+});
+
+export type CreateSubmissionResponse = z.infer<typeof createSubmissionResponseSchema>;
+
+export const createRunResponseSchema = z.object({
+  run: submissionSummaryContractSchema,
+  created: z.boolean(),
+});
+
+export type CreateRunResponse = z.infer<typeof createRunResponseSchema>;
+
+export const submissionTestResultContractSchema = z.object({
+  id: z.string().uuid(),
+  testCaseId: z.string().uuid(),
+  sequence: z.number().int().min(1),
+  isPublic: z.boolean(),
+  status: submissionStatusSchema,
+  executionTimeMs: z.number().int().min(0).nullable(),
+  memoryUsedKb: z.number().int().min(0).nullable(),
+  input: z.string().nullable(),
+  expectedOutput: z.string().nullable(),
+  actualOutput: z.string().nullable(),
+  errorMessage: z.string().nullable(),
+});
+
+export type SubmissionTestResultContractDto = z.infer<typeof submissionTestResultContractSchema>;
+
+export const submissionDetailContractSchema = submissionSummaryContractSchema.extend({
+  sourceCode: z.string(),
+  errorMessage: z.string().nullable(),
+  testResults: z.array(submissionTestResultContractSchema),
+});
+
+export type SubmissionDetailContractDto = z.infer<typeof submissionDetailContractSchema>;
+
+export const submissionDetailResponseSchema = z.object({
+  submission: submissionDetailContractSchema,
+});
+
+export type SubmissionDetailResponse = z.infer<typeof submissionDetailResponseSchema>;
+
+export const submissionStatusResponseSchema = z.object({
+  id: z.string().uuid(),
+  problemId: z.string().uuid(),
+  languageId: z.string().uuid(),
+  source: submissionSourceSchema,
+  mode: executionModeSchema,
+  status: submissionStatusSchema,
+  isTerminal: z.boolean(),
+  queuedAt: z.string(),
+  startedAt: z.string().nullable(),
+  finishedAt: z.string().nullable(),
+  updatedAt: z.string(),
+  passedTests: z.number().int().min(0).optional(),
+  totalTests: z.number().int().min(0).optional(),
+  score: z.number().int().min(0).optional(),
+  executionTimeMs: z.number().int().min(0).optional(),
+  memoryUsedKb: z.number().int().min(0).optional(),
+  errorMessage: z.string().optional(),
+});
+
+export type SubmissionStatusResponse = z.infer<typeof submissionStatusResponseSchema>;
+
+export const submissionListQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(20),
+  problemSlug: problemSlugSchema.optional(),
+  problemId: z.string().uuid('problemId must be a valid UUID').optional(),
+  languageSlug: languageSlugSchema.optional(),
+  status: submissionStatusSchema.optional(),
+  mode: executionModeSchema.optional(),
+});
+
+export type SubmissionListQuery = z.infer<typeof submissionListQuerySchema>;
+
+export const problemSubmissionListQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(20),
+  languageSlug: languageSlugSchema.optional(),
+  status: submissionStatusSchema.optional(),
+  scope: z.enum(['mine', 'all']).default('mine'),
+});
+
+export type ProblemSubmissionListQuery = z.infer<typeof problemSubmissionListQuerySchema>;
+
+export const submissionListResponseSchema = z.object({
+  items: z.array(submissionSummaryContractSchema),
+  meta: paginationMetaSchema,
+});
+
+export type SubmissionListResponse = z.infer<typeof submissionListResponseSchema>;
+
+export const cancelSubmissionResponseSchema = z.object({
+  submission: z.object({
+    id: z.string().uuid(),
+    status: submissionStatusSchema,
+    finishedAt: z.string().nullable(),
+    updatedAt: z.string(),
+  }),
+});
+
+export type CancelSubmissionResponse = z.infer<typeof cancelSubmissionResponseSchema>;
+
+/**
+ * Minimal trusted queue job reference payload (`ADR-004` & `ADR-007`).
+ * Strict mode rejects forged authority fields such as `sourceCode`, `verdict`, or `score`.
+ */
+export const judgeJobMessageSchema = z
+  .object({
+    jobVersion: z.literal(1),
+    submissionId: z.string().uuid(),
+    problemId: z.string().uuid(),
+    languageId: z.string().uuid(),
+    source: submissionSourceSchema,
+    mode: executionModeSchema,
+    queuedAt: z.string(),
+    correlationId: z.string().min(1).max(128),
+  })
+  .strict();
+
+export type JudgeJobMessageContract = z.infer<typeof judgeJobMessageSchema>;

@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 1,
+  "policy": "Pinned runtime images only. Floating tags such as :latest are strictly rejected by assertHardenedSandboxSpec.",
+  "runtimes": {
+    "cpp": {
+      "slug": "cpp",
+      "displayName": "C++20 (GCC 14.2.0)",
+      "compilerVersion": "14.2.0",
+      "pinnedImage": "devarena/judge-cpp:14.2.0-bookworm",
+      "sourceFileName": "main.cpp",
+      "compileArgv": [
+        "/usr/bin/g++",
+        "-std=c++20",
+        "-O2",
+        "-pipe",
+        "-o",
+        "/work/solution",
+        "/work/main.cpp"
+      ],
+      "runArgv": ["/work/solution"],
+      "compileLimits": {
+        "cpuTimeLimitMs": 10000,
+        "wallTimeLimitMs": 12000,
+        "memoryLimitMb": 512,
+        "outputLimitBytes": 262144,
+        "maxProcesses": 32,
+        "maxOpenFiles": 64,
+        "tmpfsSizeMb": 32
+      }
+    },
+    "javascript": {
+      "slug": "javascript",
+      "displayName": "JavaScript (Node.js 22.14.0 LTS)",
+      "runtimeVersion": "22.14.0",
+      "pinnedImage": "devarena/judge-node:22.14.0-bookworm",
+      "sourceFileName": "solution.mjs",
+      "compileArgv": ["/usr/bin/node", "--check", "/work/solution.mjs"],
+      "runArgv": [
+        "/usr/bin/node",
+        "--max-old-space-size=192",
+        "--disallow-code-generation-from-strings",
+        "/work/solution.mjs"
+      ],
+      "compileLimits": {
+        "cpuTimeLimitMs": 5000,
+        "wallTimeLimitMs": 6000,
+        "memoryLimitMb": 256,
+        "outputLimitBytes": 131072,
+        "maxProcesses": 16,
+        "maxOpenFiles": 32,
+        "tmpfsSizeMb": 16
+      }
+    }
+  }
+}

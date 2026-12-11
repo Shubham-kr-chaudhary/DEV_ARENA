@@ -137,13 +137,16 @@ export interface RateLimitMiddlewareOptions {
   readonly windowMs: number;
   readonly trustProxy: boolean;
   readonly store: RateLimitStore;
+  readonly keyResolver?: ((c: Context) => string) | undefined;
   readonly nowFn?: (() => number) | undefined;
 }
 
 export function createRateLimitMiddleware(options: RateLimitMiddlewareOptions): MiddlewareHandler {
   return async (c, next) => {
-    const clientIp = resolveClientIp(c, options.trustProxy);
-    const key = `${options.namespace}:ip:${clientIp}`;
+    const resolvedIdentity = options.keyResolver
+      ? options.keyResolver(c)
+      : `ip:${resolveClientIp(c, options.trustProxy)}`;
+    const key = `${options.namespace}:${resolvedIdentity}`;
     const nowMs = options.nowFn ? options.nowFn() : Date.now();
 
     const result = options.store.consume(key, options.maxRequests, options.windowMs, nowMs);

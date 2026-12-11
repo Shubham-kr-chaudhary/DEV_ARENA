@@ -1,6 +1,7 @@
 import type {
   PublicProblemDetailContractDto,
   PublicTestCaseContractDto,
+  SubmissionStatusDto,
 } from '@devarena/api-contracts';
 import {
   clearArenaCodeDraft,
@@ -22,7 +23,12 @@ import {
 export type ArenaTestTab = 'sample' | 'custom' | 'output';
 
 export interface ArenaExecutionStageNotice {
-  readonly kind: 'phase5_execution_pending' | 'validation_error';
+  readonly kind:
+    | 'phase5_execution_pending'
+    | 'validation_error'
+    | 'submission_queued'
+    | 'run_queued'
+    | 'api_error';
   readonly action: 'run_samples' | 'run_custom' | 'submit';
   readonly title: string;
   readonly summary: string;
@@ -33,6 +39,15 @@ export interface ArenaExecutionStageNotice {
   readonly sourceSizeLimitBytes: number;
   readonly stdinPreview: string;
   readonly timestampIso: string;
+  readonly submissionId?: string | undefined;
+  readonly submissionStatus?: SubmissionStatusDto | undefined;
+  readonly isTerminal?: boolean | undefined;
+  readonly queuedAt?: string | undefined;
+  readonly executionTimeMs?: number | undefined;
+  readonly memoryUsedKb?: number | undefined;
+  readonly passedTests?: number | undefined;
+  readonly totalTests?: number | undefined;
+  readonly errorMessage?: string | undefined;
 }
 
 export interface InitializedArenaBuffers {
@@ -275,5 +290,84 @@ export function buildPhase5ExecutionStageNotice(options: {
     sourceSizeLimitBytes: limitBytes,
     stdinPreview,
     timestampIso,
+  };
+}
+
+/**
+ * Formats a persisted Phase 6 submission or sample-run record (`status: QUEUED`) for display
+ * in the Arena Execution Output console without fabricating judge verdicts.
+ */
+export function buildQueuedSubmissionNotice(options: {
+  readonly action: 'run_samples' | 'submit';
+  readonly problem: PublicProblemDetailContractDto;
+  readonly languageSlug: ArenaLanguageSlug;
+  readonly sourceCode: string;
+  readonly stdinPreview: string;
+  readonly submissionId: string;
+  readonly submissionStatus: SubmissionStatusDto;
+  readonly queuedAt: string;
+}): ArenaExecutionStageNotice {
+  const {
+    action,
+    problem,
+    languageSlug,
+    sourceCode,
+    stdinPreview,
+    submissionId,
+    submissionStatus,
+    queuedAt,
+  } = options;
+  const languageMeta = ARENA_LANGUAGES[languageSlug];
+  const fileName = languageMeta.sourceFileName;
+  const sourceBytes = computeUtf8ByteLength(sourceCode);
+  const isSubmit = action === 'submit';
+
+  return {
+    kind: isSubmit ? 'submission_queued' : 'run_queued',
+    action,
+    title: isSubmit
+      ? `Submission Persisted (${submissionStatus})`
+      : `Sample Run Persisted (${submissionStatus})`,
+    summary: isSubmit
+      ? `Submission ${submissionId} is saved and queued for judging. Automated sandboxed execution will process queued submissions in Phase 7.`
+      : `Sample run ${submissionId} is saved and queued for sample-test evaluation. Automated sandboxed execution will be enabled in Phase 7.`,
+    problemSlug: problem.slug,
+    languageSlug,
+    sourceFileName: fileName,
+    sourceBytes,
+    sourceSizeLimitBytes: problem.sourceSizeLimitBytes,
+    stdinPreview,
+    timestampIso: queuedAt,
+    submissionId,
+    submissionStatus,
+    isTerminal: false,
+    queuedAt,
+  };
+}
+
+export function buildSubmissionApiErrorNotice(options: {
+  readonly action: 'run_samples' | 'run_custom' | 'submit';
+  readonly problem: PublicProblemDetailContractDto;
+  readonly languageSlug: ArenaLanguageSlug;
+  readonly sourceCode: string;
+  readonly stdinPreview: string;
+  readonly title: string;
+  readonly summary: string;
+  readonly now?: Date | undefined;
+}): ArenaExecutionStageNotice {
+  const { action, problem, languageSlug, sourceCode, stdinPreview, title, summary } = options;
+  const languageMeta = ARENA_LANGUAGES[languageSlug];
+  return {
+    kind: 'api_error',
+    action,
+    title,
+    summary,
+    problemSlug: problem.slug,
+    languageSlug,
+    sourceFileName: languageMeta.sourceFileName,
+    sourceBytes: computeUtf8ByteLength(sourceCode),
+    sourceSizeLimitBytes: problem.sourceSizeLimitBytes,
+    stdinPreview,
+    timestampIso: (options.now ?? new Date()).toISOString(),
   };
 }

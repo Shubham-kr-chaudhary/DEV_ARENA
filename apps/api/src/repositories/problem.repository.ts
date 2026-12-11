@@ -34,6 +34,20 @@ export interface SupportedLanguageItemDto {
   readonly isActive: boolean;
 }
 
+export interface PublishedProblemSubmissionTargetDto {
+  readonly id: string;
+  readonly slug: string;
+  readonly title: string;
+  readonly sourceSizeLimitBytes: number;
+}
+
+export interface ProblemSubmissionLookupSummaryDto {
+  readonly id: string;
+  readonly slug: string;
+  readonly title: string;
+  readonly status: ProblemStatus;
+}
+
 export interface ProblemCatalogueFilter {
   readonly search?: string | undefined;
   readonly difficulty?: Difficulty | undefined;
@@ -1244,6 +1258,91 @@ export class ProblemRepository {
       });
     } catch (error) {
       throw mapPrismaRepositoryError(error, 'Failed to transition problem status.');
+    }
+  }
+
+  /**
+   * Resolves a published problem eligible for submissions/runs by exact ID or slug.
+   */
+  public async findPublishedProblemForSubmission(lookup: {
+    readonly problemId?: string | undefined;
+    readonly problemSlug?: string | undefined;
+  }): Promise<PublishedProblemSubmissionTargetDto | null> {
+    if (!lookup.problemId && !lookup.problemSlug) {
+      return null;
+    }
+
+    try {
+      return await this.prisma.problem.findFirst({
+        where: {
+          status: 'PUBLISHED',
+          ...(lookup.problemId !== undefined ? { id: lookup.problemId } : {}),
+          ...(lookup.problemSlug !== undefined ? { slug: lookup.problemSlug.trim() } : {}),
+        },
+        select: {
+          id: true,
+          slug: true,
+          title: true,
+          sourceSizeLimitBytes: true,
+        },
+      });
+    } catch (error) {
+      throw mapPrismaRepositoryError(error, 'Failed to resolve problem for submission.');
+    }
+  }
+
+  /**
+   * Resolves a problem by slug regardless of publication status so submission history
+   * endpoints can enforce published-only access for users and full access for admins.
+   */
+  public async findProblemSummaryBySlugForSubmissions(
+    slug: string,
+  ): Promise<ProblemSubmissionLookupSummaryDto | null> {
+    try {
+      return await this.prisma.problem.findUnique({
+        where: { slug: slug.trim() },
+        select: {
+          id: true,
+          slug: true,
+          title: true,
+          status: true,
+        },
+      });
+    } catch (error) {
+      throw mapPrismaRepositoryError(error, 'Failed to look up problem by slug.');
+    }
+  }
+
+  /**
+   * Resolves an active language eligible for submissions/runs by exact ID or slug.
+   */
+  public async findActiveLanguageForSubmission(lookup: {
+    readonly languageId?: string | undefined;
+    readonly languageSlug?: string | undefined;
+  }): Promise<SupportedLanguageItemDto | null> {
+    if (!lookup.languageId && !lookup.languageSlug) {
+      return null;
+    }
+
+    try {
+      return await this.prisma.language.findFirst({
+        where: {
+          isActive: true,
+          ...(lookup.languageId !== undefined ? { id: lookup.languageId } : {}),
+          ...(lookup.languageSlug !== undefined
+            ? { slug: lookup.languageSlug.trim().toLowerCase() }
+            : {}),
+        },
+        select: {
+          id: true,
+          slug: true,
+          name: true,
+          version: true,
+          isActive: true,
+        },
+      });
+    } catch (error) {
+      throw mapPrismaRepositoryError(error, 'Failed to resolve language for submission.');
     }
   }
 }

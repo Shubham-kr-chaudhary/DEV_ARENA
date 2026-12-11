@@ -14,6 +14,7 @@ import {
 } from '../lib/arena-templates.js';
 import {
   buildPhase5ExecutionStageNotice,
+  buildQueuedSubmissionNotice,
   initializeArenaWorkspaceState,
   resetArenaLanguageToTemplate,
   resolveAvailableSampleCases,
@@ -392,5 +393,101 @@ describe('Phase 5 Coding Arena — Sample Tests, Custom Input & Phase Boundary',
     });
 
     await expect(leakedHiddenTestClient.getProblemBySlug('two-sum-indices')).rejects.toThrow();
+  });
+
+  it('submits code via API client and formats honest QUEUED Phase 6 status notices', async () => {
+    const problem = createSampleProblem();
+    const submissionId = '9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d';
+    const queuedAt = '2026-11-19T05:00:00.000Z';
+
+    const mockClient = createApiClient({
+      baseUrl: 'http://localhost:4000',
+      fetchImpl: async (input) => {
+        const url = String(input);
+        if (url.endsWith('/api/v1/submissions')) {
+          return new Response(
+            JSON.stringify({
+              submission: {
+                id: submissionId,
+                userId: '1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed',
+                problemId: problem.id,
+                languageId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+                contestId: null,
+                status: 'QUEUED',
+                source: 'SUBMIT',
+                mode: 'PRACTICE',
+                score: 0,
+                passedTests: 0,
+                totalTests: 0,
+                executionTimeMs: null,
+                memoryUsedKb: null,
+                queuedAt,
+                startedAt: null,
+                finishedAt: null,
+                createdAt: queuedAt,
+                updatedAt: queuedAt,
+                problem: { id: problem.id, slug: problem.slug, title: problem.title },
+                language: {
+                  id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+                  slug: 'cpp',
+                  name: 'C++20 (GCC 14.2.0)',
+                  version: '14.2.0',
+                },
+              },
+              created: true,
+            }),
+            { status: 202, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+
+        return new Response(
+          JSON.stringify({
+            id: submissionId,
+            problemId: problem.id,
+            languageId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+            source: 'SUBMIT',
+            mode: 'PRACTICE',
+            status: 'QUEUED',
+            isTerminal: false,
+            queuedAt,
+            startedAt: null,
+            finishedAt: null,
+            updatedAt: queuedAt,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      },
+    });
+
+    const created = await mockClient.createSubmission(
+      {
+        problemSlug: problem.slug,
+        languageSlug: 'cpp',
+        sourceCode: 'int main() { return 0; }',
+        mode: 'PRACTICE',
+      },
+      'test-idem-key-1',
+    );
+    expect(created.created).toBe(true);
+    expect(created.submission.status).toBe('QUEUED');
+
+    const polled = await mockClient.getSubmissionStatus(submissionId);
+    expect(polled.status).toBe('QUEUED');
+    expect(polled.isTerminal).toBe(false);
+
+    const notice = buildQueuedSubmissionNotice({
+      action: 'submit',
+      problem,
+      languageSlug: 'cpp',
+      sourceCode: 'int main() { return 0; }',
+      stdinPreview: '4 92 7 11 15',
+      submissionId,
+      submissionStatus: 'QUEUED',
+      queuedAt,
+    });
+    expect(notice.kind).toBe('submission_queued');
+    expect(notice.submissionId).toBe(submissionId);
+    expect(notice.submissionStatus).toBe('QUEUED');
+    expect(notice.summary).toContain('Phase 7');
   });
 });

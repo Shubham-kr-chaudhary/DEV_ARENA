@@ -8,11 +8,17 @@ DevArena is a production-oriented competitive programming platform built around 
 - **Phase 2 — Database & Repository Layer (Complete)**
 - **Phase 3 — Authentication & Authorization (Complete)**
 - **Phase 4 — Problem System (Complete)**
-- **Phase 5 — Coding Arena Frontend (Complete)**:
-  - Split-pane Coding Arena at `/arena/[problemSlug]` (`apps/web/app/arena/[problemSlug]/page.tsx`) with pointer-draggable and keyboard-accessible vertical splitter on desktop and responsive 3-pane switcher (`Problem Statement`, `Code Editor`, `Test Cases`) on tablet/mobile viewports
-  - Dynamic client-only Monaco Editor integration (`apps/web/components/arena/CodeEditorLazy.tsx` & `MonacoCodeEditor.tsx`) with custom `devarena-zinc-dark` theme, C++20 (`main.cpp`) and JavaScript Node.js 22 ESM (`solution.mjs`) language switching, standard-I/O starter templates, configurable font size, and a synchronized line-numbered fallback code editor for offline environments
-  - Fault-tolerant, SSR-safe `localStorage` draft persistence (`apps/web/lib/arena-storage.ts`) isolated per `(problemSlug, languageSlug)` with `250ms` debounced writes and 2-step template reset confirmation
-  - Interactive Testbench Dock (`apps/web/components/arena/ArenaTestbenchPanel.tsx`) with public Sample Test Cases selector, editable Custom Input (`stdin`) buffer, and honest Phase 5 execution-stage validation (ready for Phase 6 `POST /api/v1/runs` and `POST /api/v1/submissions`)
+- **Phase 5 — Coding Arena Frontend (Complete)**
+- **Phase 6 — Submission API & Lifecycle (Complete)**: Authenticated `POST /api/v1/submissions`, `POST /api/v1/runs`, `POST /api/v1/submissions/:id/cancel`, `GET /api/v1/submissions/:id`, `GET /api/v1/submissions/:id/status`, `GET /api/v1/users/me/submissions`, and `GET /api/v1/problems/:slug/submissions` with strict XOR identifiers, idempotency, per-user rate limits, hidden test-case masking, and Arena auto-polling
+- **Phase 7 — Judge Execution Infrastructure (Complete — Fail-Closed Boundary)**: `JudgeWorkerOrchestrator`, strict job validation, atomic claim/finalization ordering, bounded retries + DLQ, stale-job recovery, structured redacted logging, hardened sandbox spec verifier, and `FailClosedSandboxExecutor`
+- **Phase 8 — Language Runners & Output Comparison (Complete)**: Pinned C++20 (GCC 14.2.0) and JavaScript (Node.js 22.14.0 LTS) runners (`infra/judge/runtimes.json`), default-deny seccomp profile (`infra/judge/seccomp-profile.json`), deterministic output comparator, and strict verdict precedence
+
+### Phase 5 Highlights
+
+- Split-pane Coding Arena at `/arena/[problemSlug]` (`apps/web/app/arena/[problemSlug]/page.tsx`) with pointer-draggable and keyboard-accessible vertical splitter on desktop and responsive 3-pane switcher (`Problem Statement`, `Code Editor`, `Test Cases`) on tablet/mobile viewports
+- Dynamic client-only Monaco Editor integration (`apps/web/components/arena/CodeEditorLazy.tsx` & `MonacoCodeEditor.tsx`) with custom `devarena-zinc-dark` theme, C++20 (`main.cpp`) and JavaScript Node.js 22 ESM (`solution.mjs`) language switching, standard-I/O starter templates, configurable font size, and a synchronized line-numbered fallback code editor for offline environments
+- Fault-tolerant, SSR-safe `localStorage` draft persistence (`apps/web/lib/arena-storage.ts`) isolated per `(problemSlug, languageSlug)` with `250ms` debounced writes and 2-step template reset confirmation
+- Interactive Testbench Dock (`apps/web/components/arena/ArenaTestbenchPanel.tsx`) with public Sample Test Cases selector, editable Custom Input (`stdin`) buffer, and honest Phase 5 execution-stage validation (ready for Phase 6 `POST /api/v1/runs` and `POST /api/v1/submissions`)
 
 ## Repository Layout
 
@@ -81,4 +87,4 @@ pnpm dev
 ```
 
 - **Web**: `http://localhost:3000` (`/login`, `/register`, `/problems`, `/problems/[slug]`, `/arena/[problemSlug]`, `/admin/problems`)
-- **API**: `http://localhost:4000` (`/health`, `/ready`, `/api/v1/auth/*`, `/api/v1/problems/*`, `/api/v1/admin/problems/*`)
+- **API**: `http://localhost:4000` (`/health`, `/ready`, `/api/v1/auth/*`, `/api/v1/problems/*`, `/api/v1/admin/problems/*`, `/api/v1/submissions/*`, `/api/v1/runs`, `/api/v1/users/me/submissions`)

@@ -22,16 +22,27 @@ import {
   requireAuthenticatedStateFromContext,
   type RateLimitStore,
 } from './middleware/index.js';
-import { ProblemRepository, UserRepository } from './repositories/index.js';
+import { ProblemRepository, SubmissionRepository, UserRepository } from './repositories/index.js';
 import { createAdminProblemRoutes } from './routes/v1/admin-problems.routes.js';
 import { createAuthRoutes } from './routes/v1/auth.routes.js';
 import { createProblemRoutes } from './routes/v1/problems.routes.js';
+import {
+  createRunRoutes,
+  createSubmissionHistoryHandlers,
+  createSubmissionRoutes,
+} from './routes/v1/submissions.routes.js';
 import {
   AuthService,
   formatAuthenticatedUserDto,
   type AuthUserRepositoryPort,
 } from './services/auth.service.js';
 import { ProblemService, type ProblemRepositoryPort } from './services/problem.service.js';
+import {
+  SubmissionService,
+  type SubmissionProblemLookupPort,
+  type SubmissionQueuePort,
+  type SubmissionRepositoryPort,
+} from './services/submission.service.js';
 
 const MAX_REQUEST_BODY_BYTES = 128 * 1024; // 128 KB
 
@@ -39,6 +50,11 @@ export interface AppDependencies {
   readonly checkDatabaseReadiness?: (() => Promise<boolean>) | undefined;
   readonly userRepository?: AuthUserRepositoryPort | undefined;
   readonly problemRepository?: ProblemRepositoryPort | undefined;
+  readonly submissionRepository?: SubmissionRepositoryPort | undefined;
+  readonly submissionProblemLookup?: SubmissionProblemLookupPort | undefined;
+  readonly submissionQueue?: SubmissionQueuePort | undefined;
+  readonly submitRateLimitMax?: number | undefined;
+  readonly runRateLimitMax?: number | undefined;
   readonly config?: Partial<ServerConfig> | undefined;
   readonly rateLimitStore?: RateLimitStore | undefined;
   readonly nowFn?: (() => Date) | undefined;
@@ -53,8 +69,12 @@ function getDefaultUserRepository(): AuthUserRepositoryPort {
   return new UserRepository(getPrismaClient());
 }
 
-function getDefaultProblemRepository(): ProblemRepositoryPort {
+function getDefaultProblemRepository(): ProblemRepository {
   return new ProblemRepository(getPrismaClient());
+}
+
+function getDefaultSubmissionRepository(): SubmissionRepositoryPort {
+  return new SubmissionRepository(getPrismaClient());
 }
 
 export function createApp(dependencies: AppDependencies = {}): Hono {
@@ -130,6 +150,60 @@ export function createApp(dependencies: AppDependencies = {}): Hono {
   });
 
   const problemService = new ProblemService(lazyProblemRepositoryPort);
+
+  let resolvedSubmissionRepository: SubmissionRepositoryPort | undefined =
+    dependencies.submissionRepository;
+  const getSubmissionRepo = (): SubmissionRepositoryPort => {
+    if (!resolvedSubmissionRepository) {
+      resolvedSubmissionRepository = getDefaultSubmissionRepository();
+    }
+    return resolvedSubmissionRepository;
+  };
+
+  let resolvedSubmissionProblemLookup: SubmissionProblemLookupPort | undefined =
+    dependencies.submissionProblemLookup;
+  const getSubmissionProblemLookup = (): SubmissionProblemLookupPort => {
+    if (!resolvedSubmissionProblemLookup) {
+      resolvedSubmissionProblemLookup = getDefaultProblemRepository();
+    }
+    return resolvedSubmissionProblemLookup;
+  };
+
+  const lazySubmissionRepositoryPort: SubmissionRepositoryPort = {
+    createSubmission: (input) => getSubmissionRepo().createSubmission(input),
+    findSubmissionStatusForActor: (submissionId, actor) =>
+      getSubmissionRepo().findSubmissionStatusForActor(submissionId, actor),
+    findSubmissionDetailWithContextForActor: (submissionId, actor) =>
+      getSubmissionRepo().findSubmissionDetailWithContextForActor(submissionId, actor),
+    listSubmissionsWithContextForUser: (userId, filter, pagination) =>
+      getSubmissionRepo().listSubmissionsWithContextForUser(userId, filter, pagination),
+    listSubmissionsWithContextForProblem: (problemId, actor, filter, pagination) =>
+      getSubmissionRepo().listSubmissionsWithContextForProblem(
+        problemId,
+        actor,
+        filter,
+        pagination,
+      ),
+    transitionSubmissionStatus: (submissionId, targetStatus, options) =>
+      getSubmissionRepo().transitionSubmissionStatus(submissionId, targetStatus, options),
+    cancelSubmissionForActor: (submissionId, actor, now) =>
+      getSubmissionRepo().cancelSubmissionForActor(submissionId, actor, now),
+  };
+
+  const lazySubmissionProblemLookupPort: SubmissionProblemLookupPort = {
+    findPublishedProblemForSubmission: (lookup) =>
+      getSubmissionProblemLookup().findPublishedProblemForSubmission(lookup),
+    findProblemSummaryBySlugForSubmissions: (slug) =>
+      getSubmissionProblemLookup().findProblemSummaryBySlugForSubmissions(slug),
+    findActiveLanguageForSubmission: (lookup) =>
+      getSubmissionProblemLookup().findActiveLanguageForSubmission(lookup),
+  };
+
+  const submissionService = new SubmissionService({
+    submissionRepository: lazySubmissionRepositoryPort,
+    problemLookup: lazySubmissionProblemLookupPort,
+    queuePort: dependencies.submissionQueue,
+  });
 
   const sessionResolverDeps = {
     findActiveSessionByTokenHash: (tokenHash: string, now?: Date) =>
@@ -250,12 +324,41 @@ export function createApp(dependencies: AppDependencies = {}): Hono {
     }),
   );
 
+  const submissionRouteDeps = {
+    submissionService,
+    requireAuthMiddleware,
+    rateLimitStore,
+    trustProxy: config.TRUST_PROXY,
+    submitRateLimitMax: dependencies.submitRateLimitMax,
+    runRateLimitMax: dependencies.runRateLimitMax,
+    nowFn: dependencies.nowFn,
+  };
+
+  const submissionHistoryHandlers = createSubmissionHistoryHandlers(submissionRouteDeps);
+
+  app.get(
+    '/api/v1/problems/:slug/submissions',
+    requireAuthMiddleware,
+    submissionHistoryHandlers.historyRateLimiter,
+    submissionHistoryHandlers.listProblemSubmissionsHandler,
+  );
+
   app.route(
     '/api/v1/problems',
     createProblemRoutes({
       problemService,
       optionalAuthMiddleware,
     }),
+  );
+
+  app.route('/api/v1/submissions', createSubmissionRoutes(submissionRouteDeps));
+  app.route('/api/v1/runs', createRunRoutes(submissionRouteDeps));
+
+  app.get(
+    '/api/v1/users/me/submissions',
+    requireAuthMiddleware,
+    submissionHistoryHandlers.historyRateLimiter,
+    submissionHistoryHandlers.listUserSubmissionsHandler,
   );
 
   app.get('/api/v1/users/:userId/account', requireAuthMiddleware, async (c) => {

@@ -74,3 +74,9 @@ Running `pnpm db:seed` populates local development data idempotently using `upse
   - `bob@dev.devarena.local` (`username: bob_dev`, `role: USER`)
 - **Password Configuration**: Uses `DEV_SEED_ADMIN_PASSWORD` and `DEV_SEED_USER_PASSWORD` from `.env` (falling back to safe local development defaults in `development`/`test` only) and hashes them deterministically with Node's `crypto.scryptSync`.
 - **Seeded Content**: `cpp` and `javascript` languages, 10 canonical tags, 3 `PUBLISHED` problems (`two-sum-indices`, `longest-zero-sum-slice`, `minimum-relay-latency`), and 1 `DRAFT` problem (`draft-binary-search-preview`), each with public and hidden test cases.
+
+## Phases 6–8 Persistence Notes
+
+- Phases 6–8 are strictly migration-free and reuse the Phase 2 `Submission` and `SubmissionTestResult` models.
+- Extended `SubmissionRepository` with `findSubmissionStatusForActor`, `findSubmissionDetailWithContextForActor`, `listSubmissionsWithContextForUser`, `listSubmissionsWithContextForProblem`, `transitionSubmissionStatus`, `cancelSubmissionForActor`, and `reclaimStaleRunningSubmissions`.
+- `RUN` records (`source = 'RUN'`) are excluded from official submission history and never mutate `UserProblemProgress` or `Profile` statistics.
