@@ -1,5 +1,26 @@
 import {
+  adminContestTransitionRequestSchema,
+  adminCreateContestRequestSchema,
+  adminFinalizeContestResponseSchema,
   adminProblemDetailResponseSchema,
+  adminReplaceContestProblemsRequestSchema,
+  adminUpdateContestRequestSchema,
+  contestDetailResponseSchema,
+  contestListQuerySchema,
+  contestListResponseSchema,
+  contestRegistrationResponseSchema,
+  contestSlugSchema,
+  contestStandingsQuerySchema,
+  contestStandingsResponseSchema,
+  globalLeaderboardQuerySchema,
+  globalLeaderboardResponseSchema,
+  myProfileResponseSchema,
+  profileSubmissionListQuerySchema,
+  profileSubmissionListResponseSchema,
+  profileUsernameParamSchema,
+  publicProfileResponseSchema,
+  updateProfileRequestSchema,
+  userContestHistoryResponseSchema,
   adminProblemLifecycleResponseSchema,
   adminProblemListQuerySchema,
   adminProblemListResponseSchema,
@@ -26,7 +47,26 @@ import {
   submissionListResponseSchema,
   submissionStatusResponseSchema,
   updateProblemRequestSchema,
+  type AdminContestTransitionRequest,
+  type AdminCreateContestRequest,
+  type AdminFinalizeContestResponse,
   type AdminProblemDetailDto,
+  type AdminReplaceContestProblemsRequest,
+  type AdminUpdateContestRequest,
+  type ContestDetailResponse,
+  type ContestListQuery,
+  type ContestListResponse,
+  type ContestRegistrationResponse,
+  type ContestStandingsQuery,
+  type ContestStandingsResponse,
+  type GlobalLeaderboardQuery,
+  type GlobalLeaderboardResponse,
+  type MyProfileResponse,
+  type ProfileSubmissionListQuery,
+  type ProfileSubmissionListResponse,
+  type PublicProfileResponse,
+  type UpdateProfileRequest,
+  type UserContestHistoryResponse,
   type AdminProblemLifecycleResponse,
   type AdminProblemListQuery,
   type AdminProblemListResponse,
@@ -480,6 +520,298 @@ export function createApiClient(options: ApiClientOptions = {}) {
           ...(cookieHeader ? { headers: { Cookie: cookieHeader } } : {}),
         },
         (data) => submissionListResponseSchema.parse(data),
+      );
+    },
+
+    // ---- Phase 9: Profiles ----
+    async getMyProfile(cookieHeader?: string): Promise<MyProfileResponse> {
+      return await requestJson(
+        '/api/v1/profiles/me',
+        {
+          method: 'GET',
+          ...(cookieHeader ? { headers: { Cookie: cookieHeader } } : {}),
+        },
+        (data) => myProfileResponseSchema.parse(data),
+      );
+    },
+
+    async updateMyProfile(
+      payload: UpdateProfileRequest,
+      cookieHeader?: string,
+    ): Promise<MyProfileResponse> {
+      const validated = updateProfileRequestSchema.parse(payload);
+      return await requestJson(
+        '/api/v1/profiles/me',
+        {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(cookieHeader ? { Cookie: cookieHeader } : {}),
+          },
+          body: JSON.stringify(validated),
+        },
+        (data) => myProfileResponseSchema.parse(data),
+      );
+    },
+
+    async getPublicProfile(
+      username: string,
+      cookieHeader?: string,
+    ): Promise<PublicProfileResponse> {
+      const validatedUsername = profileUsernameParamSchema.parse(username);
+      return await requestJson(
+        `/api/v1/profiles/${encodeURIComponent(validatedUsername)}`,
+        {
+          method: 'GET',
+          ...(cookieHeader ? { headers: { Cookie: cookieHeader } } : {}),
+        },
+        (data) => publicProfileResponseSchema.parse(data),
+      );
+    },
+
+    async listProfileSubmissions(
+      username: string,
+      query: Partial<ProfileSubmissionListQuery> = {},
+      cookieHeader?: string,
+    ): Promise<ProfileSubmissionListResponse> {
+      const validatedUsername = profileUsernameParamSchema.parse(username);
+      const validatedQuery = profileSubmissionListQuerySchema.parse(query);
+      const qs = buildQueryString({
+        page: validatedQuery.page,
+        pageSize: validatedQuery.pageSize,
+        status: validatedQuery.status,
+      });
+      return await requestJson(
+        `/api/v1/profiles/${encodeURIComponent(validatedUsername)}/submissions${qs}`,
+        {
+          method: 'GET',
+          ...(cookieHeader ? { headers: { Cookie: cookieHeader } } : {}),
+        },
+        (data) => profileSubmissionListResponseSchema.parse(data),
+      );
+    },
+
+    // ---- Phase 10: Leaderboards ----
+    async getGlobalLeaderboard(
+      query: Partial<GlobalLeaderboardQuery> = {},
+    ): Promise<GlobalLeaderboardResponse> {
+      const validatedQuery = globalLeaderboardQuerySchema.parse(query);
+      const qs = buildQueryString({
+        page: validatedQuery.page,
+        pageSize: validatedQuery.pageSize,
+        sortBy: validatedQuery.sortBy,
+        search: validatedQuery.search,
+      });
+      return await requestJson(`/api/v1/leaderboards/global${qs}`, { method: 'GET' }, (data) =>
+        globalLeaderboardResponseSchema.parse(data),
+      );
+    },
+
+    // ---- Phase 11: Contests ----
+    async listContests(query: Partial<ContestListQuery> = {}): Promise<ContestListResponse> {
+      const validatedQuery = contestListQuerySchema.parse(query);
+      const qs = buildQueryString({
+        page: validatedQuery.page,
+        pageSize: validatedQuery.pageSize,
+        status: validatedQuery.status,
+      });
+      return await requestJson(`/api/v1/contests${qs}`, { method: 'GET' }, (data) =>
+        contestListResponseSchema.parse(data),
+      );
+    },
+
+    async getContestBySlug(slug: string, cookieHeader?: string): Promise<ContestDetailResponse> {
+      const validatedSlug = contestSlugSchema.parse(slug);
+      return await requestJson(
+        `/api/v1/contests/${encodeURIComponent(validatedSlug)}`,
+        {
+          method: 'GET',
+          ...(cookieHeader ? { headers: { Cookie: cookieHeader } } : {}),
+        },
+        (data) => contestDetailResponseSchema.parse(data),
+      );
+    },
+
+    async registerForContest(
+      slug: string,
+      cookieHeader?: string,
+    ): Promise<ContestRegistrationResponse> {
+      const validatedSlug = contestSlugSchema.parse(slug);
+      return await requestJson(
+        `/api/v1/contests/${encodeURIComponent(validatedSlug)}/register`,
+        {
+          method: 'POST',
+          ...(cookieHeader ? { headers: { Cookie: cookieHeader } } : {}),
+        },
+        (data) => contestRegistrationResponseSchema.parse(data),
+      );
+    },
+
+    async unregisterFromContest(
+      slug: string,
+      cookieHeader?: string,
+    ): Promise<ContestRegistrationResponse> {
+      const validatedSlug = contestSlugSchema.parse(slug);
+      return await requestJson(
+        `/api/v1/contests/${encodeURIComponent(validatedSlug)}/register`,
+        {
+          method: 'DELETE',
+          ...(cookieHeader ? { headers: { Cookie: cookieHeader } } : {}),
+        },
+        (data) => contestRegistrationResponseSchema.parse(data),
+      );
+    },
+
+    async getContestStandings(
+      slug: string,
+      query: Partial<ContestStandingsQuery> = {},
+      cookieHeader?: string,
+    ): Promise<ContestStandingsResponse> {
+      const validatedSlug = contestSlugSchema.parse(slug);
+      const validatedQuery = contestStandingsQuerySchema.parse(query);
+      const qs = buildQueryString({
+        page: validatedQuery.page,
+        pageSize: validatedQuery.pageSize,
+      });
+      return await requestJson(
+        `/api/v1/contests/${encodeURIComponent(validatedSlug)}/standings${qs}`,
+        {
+          method: 'GET',
+          ...(cookieHeader ? { headers: { Cookie: cookieHeader } } : {}),
+        },
+        (data) => contestStandingsResponseSchema.parse(data),
+      );
+    },
+
+    async listMyContests(
+      query: { page?: number; pageSize?: number } = {},
+      cookieHeader?: string,
+    ): Promise<UserContestHistoryResponse> {
+      const qs = buildQueryString({
+        page: query.page ?? 1,
+        pageSize: query.pageSize ?? 20,
+      });
+      return await requestJson(
+        `/api/v1/users/me/contests${qs}`,
+        {
+          method: 'GET',
+          ...(cookieHeader ? { headers: { Cookie: cookieHeader } } : {}),
+        },
+        (data) => userContestHistoryResponseSchema.parse(data),
+      );
+    },
+
+    // ---- Phase 11: Admin Contests ----
+    async listAdminContests(
+      query: Partial<ContestListQuery> = {},
+      cookieHeader?: string,
+    ): Promise<ContestListResponse> {
+      const validatedQuery = contestListQuerySchema.parse(query);
+      const qs = buildQueryString({
+        page: validatedQuery.page,
+        pageSize: validatedQuery.pageSize,
+        status: validatedQuery.status,
+      });
+      return await requestJson(
+        `/api/v1/admin/contests${qs}`,
+        {
+          method: 'GET',
+          ...(cookieHeader ? { headers: { Cookie: cookieHeader } } : {}),
+        },
+        (data) => contestListResponseSchema.parse(data),
+      );
+    },
+
+    async createAdminContest(
+      payload: AdminCreateContestRequest,
+      cookieHeader?: string,
+    ): Promise<ContestDetailResponse> {
+      const validated = adminCreateContestRequestSchema.parse(payload);
+      return await requestJson(
+        '/api/v1/admin/contests',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(cookieHeader ? { Cookie: cookieHeader } : {}),
+          },
+          body: JSON.stringify(validated),
+        },
+        (data) => contestDetailResponseSchema.parse(data),
+      );
+    },
+
+    async updateAdminContest(
+      contestId: string,
+      payload: AdminUpdateContestRequest,
+      cookieHeader?: string,
+    ): Promise<ContestDetailResponse> {
+      const validated = adminUpdateContestRequestSchema.parse(payload);
+      return await requestJson(
+        `/api/v1/admin/contests/${encodeURIComponent(contestId)}`,
+        {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(cookieHeader ? { Cookie: cookieHeader } : {}),
+          },
+          body: JSON.stringify(validated),
+        },
+        (data) => contestDetailResponseSchema.parse(data),
+      );
+    },
+
+    async replaceAdminContestProblems(
+      contestId: string,
+      payload: AdminReplaceContestProblemsRequest,
+      cookieHeader?: string,
+    ): Promise<ContestDetailResponse> {
+      const validated = adminReplaceContestProblemsRequestSchema.parse(payload);
+      return await requestJson(
+        `/api/v1/admin/contests/${encodeURIComponent(contestId)}/problems`,
+        {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(cookieHeader ? { Cookie: cookieHeader } : {}),
+          },
+          body: JSON.stringify(validated),
+        },
+        (data) => contestDetailResponseSchema.parse(data),
+      );
+    },
+
+    async transitionAdminContest(
+      contestId: string,
+      payload: AdminContestTransitionRequest,
+      cookieHeader?: string,
+    ): Promise<ContestDetailResponse> {
+      const validated = adminContestTransitionRequestSchema.parse(payload);
+      return await requestJson(
+        `/api/v1/admin/contests/${encodeURIComponent(contestId)}/transition`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(cookieHeader ? { Cookie: cookieHeader } : {}),
+          },
+          body: JSON.stringify(validated),
+        },
+        (data) => contestDetailResponseSchema.parse(data),
+      );
+    },
+
+    async finalizeAdminContest(
+      contestId: string,
+      cookieHeader?: string,
+    ): Promise<AdminFinalizeContestResponse> {
+      return await requestJson(
+        `/api/v1/admin/contests/${encodeURIComponent(contestId)}/finalize`,
+        {
+          method: 'POST',
+          ...(cookieHeader ? { headers: { Cookie: cookieHeader } } : {}),
+        },
+        (data) => adminFinalizeContestResponseSchema.parse(data),
       );
     },
   };

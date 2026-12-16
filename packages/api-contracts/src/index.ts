@@ -28,6 +28,7 @@ export const apiErrorCodeSchema = z.enum([
   'CONFLICT',
   'RATE_LIMITED',
   'JUDGE_UNAVAILABLE',
+  'CONTEST_JUDGING_INCOMPLETE',
   'INTERNAL_ERROR',
 ]);
 
@@ -786,3 +787,465 @@ export const judgeJobMessageSchema = z
   .strict();
 
 export type JudgeJobMessageContract = z.infer<typeof judgeJobMessageSchema>;
+
+// ============================================================================
+// Phase 9 — Profiles Contracts
+// ============================================================================
+
+export const profileUsernameParamSchema = z
+  .string()
+  .trim()
+  .min(3, 'Username must be at least 3 characters')
+  .max(32, 'Username must be at most 32 characters')
+  .regex(
+    /^[a-zA-Z0-9_-]+$/,
+    'Username may contain only letters, numbers, underscores, and hyphens',
+  );
+
+export const updateProfileRequestSchema = z
+  .object({
+    displayName: z
+      .string()
+      .trim()
+      .max(80, 'Display name must be at most 80 characters')
+      .nullable()
+      .optional(),
+    bio: z.string().trim().max(500, 'Bio must be at most 500 characters').nullable().optional(),
+    avatarUrl: z
+      .string()
+      .trim()
+      .max(2048, 'Avatar URL must be at most 2048 characters')
+      .nullable()
+      .optional(),
+    isPublic: z.boolean().optional(),
+    showSubmissionHistory: z.boolean().optional(),
+  })
+  .strict();
+
+export type UpdateProfileRequest = z.infer<typeof updateProfileRequestSchema>;
+
+export const profileDifficultySolvedSchema = z.object({
+  EASY: z.number().int().min(0),
+  MEDIUM: z.number().int().min(0),
+  HARD: z.number().int().min(0),
+});
+
+export const profileStatsSchema = z.object({
+  totalSolved: z.number().int().min(0),
+  solvedByDifficulty: profileDifficultySolvedSchema,
+  totalSubmissions: z.number().int().min(0),
+  acceptedSubmissions: z.number().int().min(0),
+  acceptanceRate: z.number().min(0).max(100),
+  attemptedCount: z.number().int().min(0),
+  contestCount: z.number().int().min(0),
+  bestContestRank: z.number().int().min(1).nullable(),
+});
+
+export type ProfileStatsDto = z.infer<typeof profileStatsSchema>;
+
+export const profileRatingHistoryItemSchema = z.object({
+  id: z.string().uuid(),
+  contestId: z.string().uuid().nullable(),
+  rating: z.number().int(),
+  delta: z.number().int(),
+  reason: z.string(),
+  createdAt: z.string(),
+});
+
+export const profileContestHistoryItemSchema = z.object({
+  contestId: z.string().uuid(),
+  contestSlug: z.string(),
+  contestTitle: z.string(),
+  contestStatus: z.enum(['DRAFT', 'UPCOMING', 'RUNNING', 'ENDED', 'CANCELLED', 'ARCHIVED']),
+  startsAt: z.string(),
+  endsAt: z.string(),
+  registeredAt: z.string(),
+  finalScore: z.number().int().min(0),
+  penaltyMinutes: z.number().int().min(0),
+  solvedCount: z.number().int().min(0),
+  rank: z.number().int().min(1).nullable(),
+  standingsFinalizedAt: z.string().nullable(),
+});
+
+export type ProfileContestHistoryItemDto = z.infer<typeof profileContestHistoryItemSchema>;
+
+export const publicProfileDataSchema = z.object({
+  username: z.string(),
+  displayName: z.string().nullable(),
+  bio: z.string().nullable(),
+  avatarUrl: z.string().nullable(),
+  isPublic: z.boolean(),
+  showSubmissionHistory: z.boolean(),
+  rating: z.number().int(),
+  maxRating: z.number().int(),
+  rankTitle: z.string(),
+  createdAt: z.string(),
+  stats: profileStatsSchema,
+  ratingHistory: z.array(profileRatingHistoryItemSchema),
+  contestHistory: z.array(profileContestHistoryItemSchema),
+});
+
+export type PublicProfileDataDto = z.infer<typeof publicProfileDataSchema>;
+
+export const publicProfileResponseSchema = z.object({
+  profile: publicProfileDataSchema,
+  isOwner: z.boolean(),
+});
+
+export type PublicProfileResponse = z.infer<typeof publicProfileResponseSchema>;
+
+export const myProfileResponseSchema = z.object({
+  profile: publicProfileDataSchema.extend({
+    userId: z.string().uuid(),
+    updatedAt: z.string(),
+  }),
+});
+
+export type MyProfileResponse = z.infer<typeof myProfileResponseSchema>;
+
+export const profileSubmissionItemSchema = z.object({
+  id: z.string().uuid(),
+  problem: z.object({
+    id: z.string().uuid(),
+    slug: z.string(),
+    title: z.string(),
+    difficulty: problemDifficultySchema,
+  }),
+  language: z.object({
+    id: z.string().uuid(),
+    slug: z.string(),
+    name: z.string(),
+    version: z.string(),
+  }),
+  contestId: z.string().uuid().nullable(),
+  mode: executionModeSchema,
+  status: submissionStatusSchema,
+  score: z.number().int().min(0),
+  passedTests: z.number().int().min(0),
+  totalTests: z.number().int().min(0),
+  executionTimeMs: z.number().int().min(0).nullable(),
+  memoryUsedKb: z.number().int().min(0).nullable(),
+  createdAt: z.string(),
+});
+
+export type ProfileSubmissionItemDto = z.infer<typeof profileSubmissionItemSchema>;
+
+export const profileSubmissionListQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(50).default(20),
+  status: submissionStatusSchema.optional(),
+});
+
+export type ProfileSubmissionListQuery = z.infer<typeof profileSubmissionListQuerySchema>;
+
+export const profileSubmissionListResponseSchema = z.object({
+  username: z.string(),
+  items: z.array(profileSubmissionItemSchema),
+  meta: paginationMetaSchema,
+});
+
+export type ProfileSubmissionListResponse = z.infer<typeof profileSubmissionListResponseSchema>;
+
+// ============================================================================
+// Phase 10 — Leaderboards Contracts
+// ============================================================================
+
+export const globalLeaderboardSortBySchema = z.enum(['rating', 'solved', 'contests']);
+
+export type GlobalLeaderboardSortBy = z.infer<typeof globalLeaderboardSortBySchema>;
+
+export const globalLeaderboardQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(50).default(20),
+  sortBy: globalLeaderboardSortBySchema.default('rating'),
+  search: z.string().trim().max(64).optional(),
+});
+
+export type GlobalLeaderboardQuery = z.infer<typeof globalLeaderboardQuerySchema>;
+
+export const globalLeaderboardEntrySchema = z.object({
+  rank: z.number().int().min(1),
+  userId: z.string().uuid(),
+  username: z.string(),
+  displayName: z.string().nullable(),
+  avatarUrl: z.string().nullable(),
+  rating: z.number().int(),
+  maxRating: z.number().int(),
+  rankTitle: z.string(),
+  solvedCount: z.number().int().min(0),
+  contestCount: z.number().int().min(0),
+});
+
+export type GlobalLeaderboardEntryContract = z.infer<typeof globalLeaderboardEntrySchema>;
+
+export const globalLeaderboardResponseSchema = z.object({
+  sortBy: globalLeaderboardSortBySchema,
+  items: z.array(globalLeaderboardEntrySchema),
+  meta: paginationMetaSchema,
+});
+
+export type GlobalLeaderboardResponse = z.infer<typeof globalLeaderboardResponseSchema>;
+
+// ============================================================================
+// Phase 11 — Contests Contracts
+// ============================================================================
+
+export const contestStatusSchema = z.enum([
+  'DRAFT',
+  'UPCOMING',
+  'RUNNING',
+  'ENDED',
+  'CANCELLED',
+  'ARCHIVED',
+]);
+
+export type ContestStatusContract = z.infer<typeof contestStatusSchema>;
+
+export const contestSlugSchema = z
+  .string()
+  .trim()
+  .min(3, 'Contest slug must be at least 3 characters')
+  .max(120, 'Contest slug must be at most 120 characters')
+  .regex(
+    /^[a-z0-9]+(?:-[a-z0-9]+)*$/,
+    'Contest slug must be lowercase alphanumeric with hyphens only',
+  );
+
+export const contestListQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(50).default(20),
+  status: contestStatusSchema.optional(),
+});
+
+export type ContestListQuery = z.infer<typeof contestListQuerySchema>;
+
+export const contestListItemSchema = z.object({
+  id: z.string().uuid(),
+  slug: z.string(),
+  title: z.string(),
+  description: z.string().nullable(),
+  storedStatus: contestStatusSchema,
+  effectiveStatus: contestStatusSchema,
+  startsAt: z.string(),
+  endsAt: z.string(),
+  registrationClosesAt: z.string().nullable(),
+  isRegistrationOpen: z.boolean(),
+  canRegister: z.boolean(),
+  wrongSubmissionPenaltyMinutes: z.number().int().min(0),
+  standingsFinalizedAt: z.string().nullable(),
+  archivedAt: z.string().nullable(),
+  participantCount: z.number().int().min(0),
+  problemCount: z.number().int().min(0),
+});
+
+export type ContestListItemContract = z.infer<typeof contestListItemSchema>;
+
+export const contestListResponseSchema = z.object({
+  items: z.array(contestListItemSchema),
+  meta: paginationMetaSchema,
+});
+
+export type ContestListResponse = z.infer<typeof contestListResponseSchema>;
+
+export const contestProblemItemSchema = z.object({
+  order: z.number().int().min(1),
+  points: z.number().int().min(1),
+  problem: z.object({
+    id: z.string().uuid(),
+    slug: z.string(),
+    title: z.string(),
+    difficulty: problemDifficultySchema,
+  }),
+});
+
+export type ContestProblemItemContract = z.infer<typeof contestProblemItemSchema>;
+
+export const contestDetailSchema = contestListItemSchema.extend({
+  isRegistered: z.boolean(),
+  canUnregister: z.boolean(),
+  problems: z.array(contestProblemItemSchema),
+});
+
+export type ContestDetailContract = z.infer<typeof contestDetailSchema>;
+
+export const contestDetailResponseSchema = z.object({
+  contest: contestDetailSchema,
+});
+
+export type ContestDetailResponse = z.infer<typeof contestDetailResponseSchema>;
+
+export const contestRegistrationResponseSchema = z.object({
+  contestId: z.string().uuid(),
+  contestSlug: z.string(),
+  registered: z.boolean(),
+  registeredAt: z.string().nullable(),
+});
+
+export type ContestRegistrationResponse = z.infer<typeof contestRegistrationResponseSchema>;
+
+export const userContestHistoryResponseSchema = z.object({
+  items: z.array(profileContestHistoryItemSchema),
+  meta: paginationMetaSchema,
+});
+
+export type UserContestHistoryResponse = z.infer<typeof userContestHistoryResponseSchema>;
+
+export const contestStandingsQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(50).default(20),
+});
+
+export type ContestStandingsQuery = z.infer<typeof contestStandingsQuerySchema>;
+
+export const contestStandingItemSchema = z.object({
+  rank: z.number().int().min(1),
+  userId: z.string().uuid(),
+  username: z.string(),
+  displayName: z.string().nullable(),
+  finalScore: z.number().int().min(0),
+  penaltyMinutes: z.number().int().min(0),
+  solvedCount: z.number().int().min(0),
+  lastAcceptedAt: z.string().nullable(),
+  registeredAt: z.string(),
+});
+
+export type ContestStandingItemContract = z.infer<typeof contestStandingItemSchema>;
+
+export const contestStandingsResponseSchema = z.object({
+  contest: z.object({
+    id: z.string().uuid(),
+    slug: z.string(),
+    title: z.string(),
+    effectiveStatus: contestStatusSchema,
+    startsAt: z.string(),
+    endsAt: z.string(),
+    standingsFinalizedAt: z.string().nullable(),
+    wrongSubmissionPenaltyMinutes: z.number().int().min(0),
+  }),
+  isFinalized: z.boolean(),
+  isCancelled: z.boolean(),
+  items: z.array(contestStandingItemSchema),
+  meta: paginationMetaSchema,
+});
+
+export type ContestStandingsResponse = z.infer<typeof contestStandingsResponseSchema>;
+
+export const adminContestProblemInputSchema = z
+  .object({
+    problemId: z.string().uuid('problemId must be a valid UUID'),
+    order: z.number().int().min(1).max(100),
+    points: z.number().int().min(1).max(10000).default(100),
+  })
+  .strict();
+
+export type AdminContestProblemInput = z.infer<typeof adminContestProblemInputSchema>;
+
+const isoDateTimeStringSchema = z
+  .string()
+  .datetime({ offset: true, message: 'Must be a valid ISO-8601 UTC datetime string' });
+
+export const adminCreateContestRequestSchema = z
+  .object({
+    slug: contestSlugSchema,
+    title: z.string().trim().min(3).max(200),
+    description: z.string().trim().max(5000).nullable().optional(),
+    startsAt: isoDateTimeStringSchema,
+    endsAt: isoDateTimeStringSchema,
+    registrationClosesAt: isoDateTimeStringSchema.nullable().optional(),
+    isRegistrationOpen: z.boolean().default(true),
+    wrongSubmissionPenaltyMinutes: z.number().int().min(0).max(120).default(20),
+    problems: z.array(adminContestProblemInputSchema).max(50).optional(),
+  })
+  .strict()
+  .superRefine((data, ctx) => {
+    const start = new Date(data.startsAt);
+    const end = new Date(data.endsAt);
+    if (end <= start) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['endsAt'],
+        message: 'Contest endsAt must be after startsAt.',
+      });
+    }
+    if (data.registrationClosesAt) {
+      const regClose = new Date(data.registrationClosesAt);
+      if (regClose > end) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['registrationClosesAt'],
+          message: 'registrationClosesAt cannot be after endsAt.',
+        });
+      }
+    }
+  });
+
+export type AdminCreateContestRequest = z.infer<typeof adminCreateContestRequestSchema>;
+
+export const adminUpdateContestRequestSchema = z
+  .object({
+    title: z.string().trim().min(3).max(200).optional(),
+    description: z.string().trim().max(5000).nullable().optional(),
+    startsAt: isoDateTimeStringSchema.optional(),
+    endsAt: isoDateTimeStringSchema.optional(),
+    registrationClosesAt: isoDateTimeStringSchema.nullable().optional(),
+    isRegistrationOpen: z.boolean().optional(),
+    wrongSubmissionPenaltyMinutes: z.number().int().min(0).max(120).optional(),
+  })
+  .strict();
+
+export type AdminUpdateContestRequest = z.infer<typeof adminUpdateContestRequestSchema>;
+
+export const adminReplaceContestProblemsRequestSchema = z
+  .object({
+    problems: z.array(adminContestProblemInputSchema).max(50),
+  })
+  .strict()
+  .superRefine((data, ctx) => {
+    const seenProblems = new Set<string>();
+    const seenOrders = new Set<number>();
+    data.problems.forEach((item, index) => {
+      if (seenProblems.has(item.problemId)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['problems', index, 'problemId'],
+          message: 'Duplicate problemId in contest problems.',
+        });
+      }
+      if (seenOrders.has(item.order)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['problems', index, 'order'],
+          message: 'Duplicate order in contest problems.',
+        });
+      }
+      seenProblems.add(item.problemId);
+      seenOrders.add(item.order);
+    });
+  });
+
+export type AdminReplaceContestProblemsRequest = z.infer<
+  typeof adminReplaceContestProblemsRequestSchema
+>;
+
+export const adminContestTransitionActionSchema = z.enum(['publish', 'cancel', 'archive']);
+
+export type AdminContestTransitionAction = z.infer<typeof adminContestTransitionActionSchema>;
+
+export const adminContestTransitionRequestSchema = z
+  .object({
+    action: adminContestTransitionActionSchema,
+  })
+  .strict();
+
+export type AdminContestTransitionRequest = z.infer<typeof adminContestTransitionRequestSchema>;
+
+export const adminFinalizeContestResponseSchema = z.object({
+  contestId: z.string().uuid(),
+  contestSlug: z.string(),
+  finalized: z.boolean(),
+  alreadyFinalized: z.boolean(),
+  standingsFinalizedAt: z.string(),
+  participantCount: z.number().int().min(0),
+});
+
+export type AdminFinalizeContestResponse = z.infer<typeof adminFinalizeContestResponseSchema>;

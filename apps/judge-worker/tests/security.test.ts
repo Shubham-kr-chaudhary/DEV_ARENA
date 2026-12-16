@@ -1,4 +1,4 @@
-﻿import { mkdtempSync, rmSync, symlinkSync } from 'node:fs';
+import { mkdtempSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -17,7 +17,7 @@ import {
   WorkspaceSecurityError,
 } from '../src/index.js';
 
-describe('Phases 6â€“8 Security Boundary Verification', () => {
+describe('Phases 6–8 Security Boundary Verification', () => {
   it('blocks command injection, shell invocation, null bytes, and unallowlisted filenames', () => {
     expect(() => assertSafeArgv(['/bin/sh', '-c', 'cat /etc/passwd'])).toThrow(
       WorkspaceSecurityError,

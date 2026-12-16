@@ -1,4 +1,4 @@
-﻿export type LogLevel = 'info' | 'warn' | 'error';
+export type LogLevel = 'info' | 'warn' | 'error';
 
 export interface StructuredLogEntry {
   readonly timestamp: string;
@@ -30,7 +30,7 @@ export function sanitizeLogString(value: string, maxLength = 512): string {
   if (cleaned.length <= maxLength) {
     return cleaned;
   }
-  return `...[truncated]`;
+  return `${cleaned.slice(0, maxLength)}...[truncated]`;
 }
 
 export function redactSensitiveFields(

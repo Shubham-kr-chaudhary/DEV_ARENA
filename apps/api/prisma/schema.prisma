@@ -74,6 +74,7 @@ enum ContestStatus {
   RUNNING
   ENDED
   CANCELLED
+  ARCHIVED
 }
 
 model User {
@@ -134,8 +135,10 @@ model Profile {
   username       String   @unique @db.VarChar(32)
   displayName    String?  @db.VarChar(80)
   bio            String?  @db.VarChar(500)
-  avatarUrl      String?  @db.VarChar(2048)
-  rating         Int      @default(1200)
+  avatarUrl             String?  @db.VarChar(2048)
+  isPublic              Boolean  @default(true)
+  showSubmissionHistory Boolean  @default(true)
+  rating                Int      @default(1200)
   maxRating      Int      @default(1200)
   rankTitle      String   @default("Unrated") @db.VarChar(64)
   solvedCount    Int      @default(0)
@@ -297,17 +300,23 @@ model Contest {
   slug          String               @unique @db.VarChar(120)
   title         String               @db.VarChar(200)
   description   String?
-  status        ContestStatus        @default(DRAFT)
-  startsAt      DateTime
-  endsAt        DateTime
-  createdAt     DateTime             @default(now())
-  updatedAt     DateTime             @updatedAt
-  problems      ContestProblem[]
-  participants  ContestParticipant[]
-  submissions   Submission[]
-  ratingHistory RatingHistory[]
+  status                        ContestStatus        @default(DRAFT)
+  startsAt                      DateTime
+  endsAt                        DateTime
+  registrationClosesAt          DateTime?
+  isRegistrationOpen            Boolean              @default(true)
+  wrongSubmissionPenaltyMinutes Int                  @default(20)
+  standingsFinalizedAt          DateTime?
+  archivedAt                    DateTime?
+  createdAt                     DateTime             @default(now())
+  updatedAt                     DateTime             @updatedAt
+  problems                      ContestProblem[]
+  participants                  ContestParticipant[]
+  submissions                   Submission[]
+  ratingHistory                 RatingHistory[]
 
   @@index([status, startsAt])
+  @@index([status, endsAt])
   @@index([startsAt, endsAt])
 }
 

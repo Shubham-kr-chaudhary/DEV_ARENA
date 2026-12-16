@@ -88,3 +88,9 @@ pnpm dev
 
 - **Web**: `http://localhost:3000` (`/login`, `/register`, `/problems`, `/problems/[slug]`, `/arena/[problemSlug]`, `/admin/problems`)
 - **API**: `http://localhost:4000` (`/health`, `/ready`, `/api/v1/auth/*`, `/api/v1/problems/*`, `/api/v1/admin/problems/*`, `/api/v1/submissions/*`, `/api/v1/runs`, `/api/v1/users/me/submissions`)
+
+## Phases 9, 10 & 11 — Competitive Platform
+
+- **Phase 9 (Profiles)**: `/profiles/[username]`, `/settings/profile`, privacy controls (`isPublic`, `showSubmissionHistory`), HTTPS-only `AvatarStoragePort`, authoritative stats, and source-code-free submission history.
+- **Phase 10 (Leaderboards)**: `/leaderboard` with deterministic tie-breaking and search/sort filters, plus contest standings.
+- **Phase 11 (Contests)**: `/contests`, `/contests/[slug]`, `/contests/[slug]/standings`, `/admin/contests`, server-authoritative UTC lifecycle, ICPC-style weighted scoring, Arena contest mode (`?contest=<slug>`), and safe idempotent finalization.

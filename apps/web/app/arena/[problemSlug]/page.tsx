@@ -4,7 +4,10 @@ import type { AuthenticatedUserDto, PublicProblemDetailContractDto } from '@deva
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { CodingArenaWorkspace } from '../../../components/arena/CodingArenaWorkspace';
+import {
+  CodingArenaWorkspace,
+  type ArenaContestContext,
+} from '../../../components/arena/CodingArenaWorkspace';
 import { ApiClientError, apiClient } from '../../../lib/api-client';
 
 export default function ArenaProblemPage() {
@@ -13,6 +16,7 @@ export default function ArenaProblemPage() {
 
   const [problem, setProblem] = useState<PublicProblemDetailContractDto | null>(null);
   const [currentUser, setCurrentUser] = useState<AuthenticatedUserDto | null>(null);
+  const [contestContext, setContestContext] = useState<ArenaContestContext | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [notFound, setNotFound] = useState<boolean>(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -25,16 +29,35 @@ export default function ArenaProblemPage() {
 
     let cancelled = false;
 
+    const contestSlugParam =
+      typeof window !== 'undefined'
+        ? new URLSearchParams(window.location.search).get('contest')?.trim() || null
+        : null;
+
     Promise.all([
       apiClient.getProblemBySlug(problemSlug),
       apiClient.getCurrentUser().catch(() => null),
+      contestSlugParam ? apiClient.getContestBySlug(contestSlugParam).catch(() => null) : null,
     ])
-      .then(([loadedProblem, loadedUser]) => {
+      .then(([loadedProblem, loadedUser, loadedContest]) => {
         if (cancelled) {
           return;
         }
         setProblem(loadedProblem);
         setCurrentUser(loadedUser);
+        if (
+          loadedContest &&
+          loadedContest.contest.effectiveStatus === 'RUNNING' &&
+          loadedContest.contest.isRegistered
+        ) {
+          setContestContext({
+            id: loadedContest.contest.id,
+            slug: loadedContest.contest.slug,
+            title: loadedContest.contest.title,
+          });
+        } else {
+          setContestContext(null);
+        }
         setNotFound(false);
         setErrorMessage(null);
         setLoading(false);
@@ -148,5 +171,28 @@ export default function ArenaProblemPage() {
     );
   }
 
-  return <CodingArenaWorkspace key={problem.slug} problem={problem} currentUser={currentUser} />;
+  return (
+    <div className="flex min-h-screen flex-col">
+      {contestContext ? (
+        <div className="flex items-center justify-between border-b border-emerald-800/70 bg-emerald-950/40 px-4 py-2 text-xs text-emerald-200">
+          <span>
+            Contest Mode: <strong>{contestContext.title}</strong> — submissions count toward live
+            contest standings.
+          </span>
+          <Link
+            href={`/contests/${encodeURIComponent(contestContext.slug)}/standings`}
+            className="font-semibold text-emerald-300 underline"
+          >
+            View Standings
+          </Link>
+        </div>
+      ) : null}
+      <CodingArenaWorkspace
+        key={problem.slug}
+        problem={problem}
+        currentUser={currentUser}
+        contestContext={contestContext}
+      />
+    </div>
+  );
 }
