@@ -22,10 +22,23 @@ import {
   requireAuthenticatedStateFromContext,
   type RateLimitStore,
 } from './middleware/index.js';
-import { ProblemRepository, SubmissionRepository, UserRepository } from './repositories/index.js';
+import {
+  ContestRepository,
+  LeaderboardRepository,
+  ProblemRepository,
+  SubmissionRepository,
+  UserRepository,
+} from './repositories/index.js';
+import { createAdminContestRoutes } from './routes/v1/admin-contests.routes.js';
 import { createAdminProblemRoutes } from './routes/v1/admin-problems.routes.js';
 import { createAuthRoutes } from './routes/v1/auth.routes.js';
+import {
+  createContestRoutes,
+  createUserContestHistoryHandler,
+} from './routes/v1/contests.routes.js';
+import { createLeaderboardRoutes } from './routes/v1/leaderboards.routes.js';
 import { createProblemRoutes } from './routes/v1/problems.routes.js';
+import { createProfileRoutes } from './routes/v1/profiles.routes.js';
 import {
   createRunRoutes,
   createSubmissionHistoryHandlers,
@@ -36,9 +49,20 @@ import {
   formatAuthenticatedUserDto,
   type AuthUserRepositoryPort,
 } from './services/auth.service.js';
+import {
+  ValidatedHttpsAvatarUrlAdapter,
+  type AvatarStoragePort,
+} from './services/avatar-storage.port.js';
+import { ContestService, type ContestRepositoryPort } from './services/contest.service.js';
+import {
+  LeaderboardService,
+  type LeaderboardRepositoryPort,
+} from './services/leaderboard.service.js';
 import { ProblemService, type ProblemRepositoryPort } from './services/problem.service.js';
+import { ProfileService, type ProfileRepositoryPort } from './services/profile.service.js';
 import {
   SubmissionService,
+  type SubmissionContestLookupPort,
   type SubmissionProblemLookupPort,
   type SubmissionQueuePort,
   type SubmissionRepositoryPort,
@@ -49,10 +73,15 @@ const MAX_REQUEST_BODY_BYTES = 128 * 1024; // 128 KB
 export interface AppDependencies {
   readonly checkDatabaseReadiness?: (() => Promise<boolean>) | undefined;
   readonly userRepository?: AuthUserRepositoryPort | undefined;
+  readonly profileRepository?: ProfileRepositoryPort | undefined;
+  readonly leaderboardRepository?: LeaderboardRepositoryPort | undefined;
+  readonly contestRepository?: ContestRepositoryPort | undefined;
   readonly problemRepository?: ProblemRepositoryPort | undefined;
   readonly submissionRepository?: SubmissionRepositoryPort | undefined;
   readonly submissionProblemLookup?: SubmissionProblemLookupPort | undefined;
+  readonly submissionContestLookup?: SubmissionContestLookupPort | undefined;
   readonly submissionQueue?: SubmissionQueuePort | undefined;
+  readonly avatarStorage?: AvatarStoragePort | undefined;
   readonly submitRateLimitMax?: number | undefined;
   readonly runRateLimitMax?: number | undefined;
   readonly config?: Partial<ServerConfig> | undefined;
@@ -65,7 +94,7 @@ async function defaultDatabaseReadinessCheck(): Promise<boolean> {
   return checkDatabaseHealth(prisma);
 }
 
-function getDefaultUserRepository(): AuthUserRepositoryPort {
+function getDefaultUserRepository(): UserRepository {
   return new UserRepository(getPrismaClient());
 }
 
@@ -75,6 +104,14 @@ function getDefaultProblemRepository(): ProblemRepository {
 
 function getDefaultSubmissionRepository(): SubmissionRepositoryPort {
   return new SubmissionRepository(getPrismaClient());
+}
+
+function getDefaultLeaderboardRepository(): LeaderboardRepositoryPort {
+  return new LeaderboardRepository(getPrismaClient());
+}
+
+function getDefaultContestRepository(): ContestRepository {
+  return new ContestRepository(getPrismaClient());
 }
 
 export function createApp(dependencies: AppDependencies = {}): Hono {
@@ -115,6 +152,77 @@ export function createApp(dependencies: AppDependencies = {}): Hono {
       getUserRepo().revokeSessionByTokenHash(tokenHash, revokedAt),
   };
 
+  let resolvedProfileRepository: ProfileRepositoryPort | undefined = dependencies.profileRepository;
+  const getProfileRepo = (): ProfileRepositoryPort => {
+    if (!resolvedProfileRepository) {
+      resolvedProfileRepository = getDefaultUserRepository();
+    }
+    return resolvedProfileRepository;
+  };
+
+  const lazyProfileRepositoryPort: ProfileRepositoryPort = {
+    findProfileDetailsByUsername: (username, now) =>
+      getProfileRepo().findProfileDetailsByUsername(username, now),
+    findProfileDetailsByUserId: (userId, now) =>
+      getProfileRepo().findProfileDetailsByUserId(userId, now),
+    updateProfileForUser: (userId, input, now) =>
+      getProfileRepo().updateProfileForUser(userId, input, now),
+    listProfileSubmissionsByUserId: (userId, filter, pagination) =>
+      getProfileRepo().listProfileSubmissionsByUserId(userId, filter, pagination),
+  };
+
+  let resolvedLeaderboardRepository: LeaderboardRepositoryPort | undefined =
+    dependencies.leaderboardRepository;
+  const getLeaderboardRepo = (): LeaderboardRepositoryPort => {
+    if (!resolvedLeaderboardRepository) {
+      resolvedLeaderboardRepository = getDefaultLeaderboardRepository();
+    }
+    return resolvedLeaderboardRepository;
+  };
+
+  const lazyLeaderboardRepositoryPort: LeaderboardRepositoryPort = {
+    getGlobalLeaderboard: (pagination, options) =>
+      getLeaderboardRepo().getGlobalLeaderboard(pagination, options),
+  };
+
+  let resolvedContestRepository: ContestRepositoryPort | undefined = dependencies.contestRepository;
+  const getContestRepo = (): ContestRepositoryPort => {
+    if (!resolvedContestRepository) {
+      resolvedContestRepository = getDefaultContestRepository();
+    }
+    return resolvedContestRepository;
+  };
+
+  const lazyContestRepositoryPort: ContestRepositoryPort = {
+    listPublicContests: (pagination, now, statusFilter) =>
+      getContestRepo().listPublicContests(pagination, now, statusFilter),
+    listContestsForAdmin: (actor, pagination, now, statusFilter) =>
+      getContestRepo().listContestsForAdmin(actor, pagination, now, statusFilter),
+    findContestByIdForAdmin: (actor, contestId, now) =>
+      getContestRepo().findContestByIdForAdmin(actor, contestId, now),
+    findContestBySlugForActor: (slug, actor, now) =>
+      getContestRepo().findContestBySlugForActor(slug, actor, now),
+    registerParticipantBySlug: (slug, userId, now) =>
+      getContestRepo().registerParticipantBySlug(slug, userId, now),
+    unregisterParticipantBySlug: (slug, userId, now) =>
+      getContestRepo().unregisterParticipantBySlug(slug, userId, now),
+    listUserContests: (userId, pagination, now) =>
+      getContestRepo().listUserContests(userId, pagination, now),
+    getContestStandingsBySlug: (slug, actor, pagination, now) =>
+      getContestRepo().getContestStandingsBySlug(slug, actor, pagination, now),
+    createContestForAdmin: (actor, input) => getContestRepo().createContestForAdmin(actor, input),
+    updateContestForAdmin: (actor, contestId, input, now) =>
+      getContestRepo().updateContestForAdmin(actor, contestId, input, now),
+    replaceContestProblemsForAdmin: (actor, contestId, problems, now) =>
+      getContestRepo().replaceContestProblemsForAdmin(actor, contestId, problems, now),
+    transitionContestStatusForAdmin: (actor, contestId, action, now) =>
+      getContestRepo().transitionContestStatusForAdmin(actor, contestId, action, now),
+    listContestParticipantsForAdmin: (actor, contestId, pagination) =>
+      getContestRepo().listContestParticipantsForAdmin(actor, contestId, pagination),
+    finalizeContestForAdmin: (actor, contestId, now) =>
+      getContestRepo().finalizeContestForAdmin(actor, contestId, now),
+  };
+
   let resolvedProblemRepository: ProblemRepositoryPort | undefined = dependencies.problemRepository;
   const getProblemRepo = (): ProblemRepositoryPort => {
     if (!resolvedProblemRepository) {
@@ -149,6 +257,20 @@ export function createApp(dependencies: AppDependencies = {}): Hono {
     nowFn: dependencies.nowFn,
   });
 
+  const profileService = new ProfileService({
+    profileRepository: lazyProfileRepositoryPort,
+    avatarStorage:
+      dependencies.avatarStorage ?? new ValidatedHttpsAvatarUrlAdapter(config.AVATAR_ALLOWED_HOSTS),
+    nowFn: dependencies.nowFn,
+  });
+
+  const leaderboardService = new LeaderboardService(lazyLeaderboardRepositoryPort);
+
+  const contestService = new ContestService({
+    contestRepository: lazyContestRepositoryPort,
+    nowFn: dependencies.nowFn,
+  });
+
   const problemService = new ProblemService(lazyProblemRepositoryPort);
 
   let resolvedSubmissionRepository: SubmissionRepositoryPort | undefined =
@@ -167,6 +289,15 @@ export function createApp(dependencies: AppDependencies = {}): Hono {
       resolvedSubmissionProblemLookup = getDefaultProblemRepository();
     }
     return resolvedSubmissionProblemLookup;
+  };
+
+  let resolvedSubmissionContestLookup: SubmissionContestLookupPort | undefined =
+    dependencies.submissionContestLookup;
+  const getSubmissionContestLookup = (): SubmissionContestLookupPort => {
+    if (!resolvedSubmissionContestLookup) {
+      resolvedSubmissionContestLookup = getDefaultContestRepository();
+    }
+    return resolvedSubmissionContestLookup;
   };
 
   const lazySubmissionRepositoryPort: SubmissionRepositoryPort = {
@@ -199,10 +330,22 @@ export function createApp(dependencies: AppDependencies = {}): Hono {
       getSubmissionProblemLookup().findActiveLanguageForSubmission(lookup),
   };
 
+  const lazySubmissionContestLookupPort: SubmissionContestLookupPort = {
+    verifyContestSubmissionEligibility: (contestId, userId, problemId, now) =>
+      getSubmissionContestLookup().verifyContestSubmissionEligibility(
+        contestId,
+        userId,
+        problemId,
+        now,
+      ),
+  };
+
   const submissionService = new SubmissionService({
     submissionRepository: lazySubmissionRepositoryPort,
     problemLookup: lazySubmissionProblemLookupPort,
+    contestLookup: lazySubmissionContestLookupPort,
     queuePort: dependencies.submissionQueue,
+    nowFn: dependencies.nowFn,
   });
 
   const sessionResolverDeps = {
@@ -324,6 +467,57 @@ export function createApp(dependencies: AppDependencies = {}): Hono {
     }),
   );
 
+  // Phase 9 — Profiles
+  app.route(
+    '/api/v1/profiles',
+    createProfileRoutes({
+      profileService,
+      optionalAuthMiddleware,
+      requireAuthMiddleware,
+      rateLimitStore,
+      trustProxy: config.TRUST_PROXY,
+      nowFn: dependencies.nowFn,
+    }),
+  );
+
+  // Phase 10 — Leaderboards
+  app.route(
+    '/api/v1/leaderboards',
+    createLeaderboardRoutes({
+      leaderboardService,
+      rateLimitStore,
+      trustProxy: config.TRUST_PROXY,
+      nowFn: dependencies.nowFn,
+    }),
+  );
+
+  // Phase 11 — Contests
+  app.route(
+    '/api/v1/contests',
+    createContestRoutes({
+      contestService,
+      optionalAuthMiddleware,
+      requireAuthMiddleware,
+      rateLimitStore,
+      trustProxy: config.TRUST_PROXY,
+      nowFn: dependencies.nowFn,
+    }),
+  );
+
+  const userContestHistoryHandler = createUserContestHistoryHandler({
+    contestService,
+    rateLimitStore,
+    trustProxy: config.TRUST_PROXY,
+    nowFn: dependencies.nowFn,
+  });
+
+  app.get(
+    '/api/v1/users/me/contests',
+    requireAuthMiddleware,
+    userContestHistoryHandler.historyRateLimiter,
+    userContestHistoryHandler.listMyContestsHandler,
+  );
+
   const submissionRouteDeps = {
     submissionService,
     requireAuthMiddleware,
@@ -395,6 +589,13 @@ export function createApp(dependencies: AppDependencies = {}): Hono {
     '/api/v1/admin/problems',
     createAdminProblemRoutes({
       problemService,
+    }),
+  );
+
+  app.route(
+    '/api/v1/admin/contests',
+    createAdminContestRoutes({
+      contestService,
     }),
   );
 

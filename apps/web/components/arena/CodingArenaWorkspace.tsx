@@ -45,9 +45,16 @@ import { CodeEditorLazy } from './CodeEditorLazy';
 import type { CursorPosition } from './MonacoCodeEditor';
 import { ProblemSpecificationPane } from './ProblemSpecificationPane';
 
+export interface ArenaContestContext {
+  readonly id: string;
+  readonly slug: string;
+  readonly title: string;
+}
+
 export interface CodingArenaWorkspaceProps {
   readonly problem: PublicProblemDetailContractDto;
   readonly currentUser: AuthenticatedUserDto | null;
+  readonly contestContext?: ArenaContestContext | null | undefined;
 }
 
 type MobileWorkspacePane = 'problem' | 'editor' | 'testbench';
@@ -56,7 +63,11 @@ const MIN_LEFT_PANE_PERCENT = 32;
 const MAX_LEFT_PANE_PERCENT = 68;
 const DEFAULT_LEFT_PANE_PERCENT = 46;
 
-export function CodingArenaWorkspace({ problem, currentUser }: CodingArenaWorkspaceProps) {
+export function CodingArenaWorkspace({
+  problem,
+  currentUser,
+  contestContext = null,
+}: CodingArenaWorkspaceProps) {
   const initialWorkspace = useMemo(() => initializeArenaWorkspaceState(problem), [problem]);
 
   const [selectedLanguage, setSelectedLanguage] = useState<ArenaLanguageSlug>(
@@ -363,12 +374,20 @@ export function CodingArenaWorkspace({ problem, currentUser }: CodingArenaWorksp
 
       if (action === 'submit') {
         const result = await apiClient.createSubmission(
-          {
-            problemSlug: problem.slug,
-            languageSlug: selectedLanguage,
-            sourceCode: currentCode,
-            mode: 'PRACTICE',
-          },
+          contestContext
+            ? {
+                problemSlug: problem.slug,
+                languageSlug: selectedLanguage,
+                sourceCode: currentCode,
+                mode: 'CONTEST',
+                contestId: contestContext.id,
+              }
+            : {
+                problemSlug: problem.slug,
+                languageSlug: selectedLanguage,
+                sourceCode: currentCode,
+                mode: 'PRACTICE',
+              },
           idempotencyKey,
         );
         setExecutionNotice(

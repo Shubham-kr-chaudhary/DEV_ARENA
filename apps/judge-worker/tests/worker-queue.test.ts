@@ -1,4 +1,4 @@
-﻿import { randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
   createJudgeLogger,
@@ -148,7 +148,7 @@ function createPassingSandbox(): SandboxExecutorPort & {
   };
 }
 
-describe('Phase 7 Judge Worker â€” Queue Reliability, Atomic Claim & Fail-Closed Sandbox', () => {
+describe('Phase 7 Judge Worker — Queue Reliability, Atomic Claim & Fail-Closed Sandbox', () => {
   it('fails closed with INTERNAL_ERROR when default sandbox is unavailable (never fabricates verdict)', async () => {
     const bundle = createBaseBundle();
     const store = createMockDataStore(bundle);

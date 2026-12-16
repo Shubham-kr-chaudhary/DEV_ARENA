@@ -80,3 +80,22 @@ All `/api/v1/admin/*` endpoints require an authenticated session with `role === 
 - `POST /api/v1/submissions/:id/cancel` (Owner / `ADMIN`, `200 OK`): Atomically cancels a `QUEUED` submission (`QUEUED -> CANCELLED`); terminal submissions reject cancellation with `409 CONFLICT`.
 - `GET /api/v1/submissions/:id/status` (Owner / `ADMIN`, `200 OK`, 120 req/min/user): Lightweight polling response omitting `sourceCode` and `testResults`; includes result metrics only when populated.
 - `GET /api/v1/problems/:slug/submissions` (`USER` / `ADMIN`, `200 OK`, 60 req/min/user): Paginated official (`source = SUBMIT`) history for a problem (`scope=all` requires `ADMIN`).
+
+## Phase 9 — Profiles Endpoints
+
+- `GET /api/v1/profiles/me` (auth) — Current user's profile, privacy settings, authoritative stats, rating history, and contest history.
+- `PATCH /api/v1/profiles/me` (auth, rate-limited) — Allowlisted profile update (`displayName`, `bio`, `avatarUrl`, `isPublic`, `showSubmissionHistory`); strict schema rejects mass assignment.
+- `GET /api/v1/profiles/:username` (optional auth) — Public profile respecting `isPublic`; never exposes email or private fields.
+- `GET /api/v1/profiles/:username/submissions` (optional auth) — Paginated (`<= 50`) `SUBMIT` metadata respecting `isPublic` and `showSubmissionHistory`; never exposes `sourceCode`.
+
+## Phase 10 — Leaderboards Endpoints
+
+- `GET /api/v1/leaderboards/global` (public, rate-limited) — Paginated (`<= 50`) rankings with `sortBy` (`rating | solved | contests`), `search`, and deterministic tie-breaking.
+- `GET /api/v1/contests/:slug/standings` (optional auth, rate-limited) — Live or finalized contest standings (`isCancelled: true` with empty standings for cancelled contests).
+
+## Phase 11 — Contests Endpoints
+
+- `GET /api/v1/contests`, `GET /api/v1/contests/:slug`, `GET /api/v1/users/me/contests`
+- `POST /api/v1/contests/:slug/register` (auth), `DELETE /api/v1/contests/:slug/register` (auth, `UPCOMING` only)
+- `POST /api/v1/submissions` with `mode: 'CONTEST'` and `contestId` — Enforces `RUNNING` state, participant registration, and problem membership server-side.
+- Admin (`/api/v1/admin/contests/*`, `ADMIN` role): `GET /`, `POST /`, `GET /:id`, `PATCH /:id`, `PUT /:id/problems`, `POST /:id/transition`, `GET /:id/participants`, `POST /:id/finalize` (returns `409 CONTEST_JUDGING_INCOMPLETE` if eligible `QUEUED`/`RUNNING` submissions remain).

@@ -5,6 +5,7 @@ import type {
   SubmissionSource,
   SubmissionStatus,
 } from '../generated/prisma/client.js';
+import { computeContestParticipantStanding } from './contest.repository.js';
 import {
   buildPaginationMeta,
   mapPrismaRepositoryError,
@@ -407,6 +408,7 @@ export class SubmissionRepository {
             id: true,
             userId: true,
             problemId: true,
+            contestId: true,
             status: true,
             source: true,
             mode: true,
@@ -561,6 +563,95 @@ export class SubmissionRepository {
                   : {}),
               },
             });
+          }
+
+          // Recompute authoritative contest standings transactionally with row-level lock
+          if (current.mode === 'CONTEST' && current.contestId !== null) {
+            const contestId = current.contestId;
+            await tx.$queryRaw`SELECT "userId" FROM "ContestParticipant" WHERE "contestId" = ${contestId}::uuid AND "userId" = ${current.userId}::uuid FOR UPDATE`;
+
+            const [contest, participant] = await Promise.all([
+              tx.contest.findUnique({
+                where: { id: contestId },
+                select: {
+                  id: true,
+                  status: true,
+                  startsAt: true,
+                  endsAt: true,
+                  wrongSubmissionPenaltyMinutes: true,
+                  standingsFinalizedAt: true,
+                  problems: {
+                    select: {
+                      problemId: true,
+                      points: true,
+                    },
+                  },
+                },
+              }),
+              tx.contestParticipant.findUnique({
+                where: {
+                  contestId_userId: {
+                    contestId,
+                    userId: current.userId,
+                  },
+                },
+                select: { userId: true },
+              }),
+            ]);
+
+            if (
+              contest &&
+              participant &&
+              contest.status !== 'CANCELLED' &&
+              contest.standingsFinalizedAt === null
+            ) {
+              const problemPointsById = new Map<string, number>(
+                contest.problems.map((cp) => [cp.problemId, cp.points]),
+              );
+              const contestSubmissions = await tx.submission.findMany({
+                where: {
+                  contestId,
+                  userId: current.userId,
+                  source: 'SUBMIT',
+                  mode: 'CONTEST',
+                  createdAt: {
+                    gte: contest.startsAt,
+                    lte: contest.endsAt,
+                  },
+                },
+                select: {
+                  id: true,
+                  problemId: true,
+                  source: true,
+                  mode: true,
+                  status: true,
+                  createdAt: true,
+                },
+              });
+
+              const standing = computeContestParticipantStanding({
+                startsAt: contest.startsAt,
+                endsAt: contest.endsAt,
+                wrongSubmissionPenaltyMinutes: contest.wrongSubmissionPenaltyMinutes,
+                problemPointsById,
+                submissions: contestSubmissions,
+              });
+
+              await tx.contestParticipant.update({
+                where: {
+                  contestId_userId: {
+                    contestId,
+                    userId: current.userId,
+                  },
+                },
+                data: {
+                  finalScore: standing.finalScore,
+                  penaltyMinutes: standing.penaltyMinutes,
+                  solvedCount: standing.solvedCount,
+                  lastAcceptedAt: standing.lastAcceptedAt,
+                },
+              });
+            }
           }
         }
 

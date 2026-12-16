@@ -14,7 +14,12 @@ import {
   readinessResponseSchema,
   registerRequestSchema,
   replaceProblemTestCasesRequestSchema,
+  adminContestTransitionRequestSchema,
+  adminCreateContestRequestSchema,
+  adminReplaceContestProblemsRequestSchema,
+  globalLeaderboardQuerySchema,
   submissionStatusResponseSchema,
+  updateProfileRequestSchema,
 } from '../src/index.js';
 
 describe('API contracts', () => {
@@ -252,7 +257,7 @@ describe('API contracts', () => {
       createSubmissionRequestSchema.parse({
         problemSlug: 'two-sum-indices',
         languageSlug: 'javascript',
-        sourceCode: '  \n ',
+        sourceCode: '   \n ',
       }),
     ).toThrow();
 
@@ -272,5 +277,62 @@ describe('API contracts', () => {
     });
     expect(queuedStatus.status).toBe('QUEUED');
     expect(queuedStatus.passedTests).toBeUndefined();
+  });
+});
+
+describe('Phases 9-11 competitive platform contracts', () => {
+  it('enforces strict profile updates and rejects mass-assignment fields', () => {
+    const valid = updateProfileRequestSchema.safeParse({
+      displayName: 'Ada Lovelace',
+      bio: 'Competitive programmer',
+      avatarUrl: 'https://cdn.example.com/ada.png',
+      isPublic: true,
+      showSubmissionHistory: false,
+    });
+    expect(valid.success).toBe(true);
+
+    const massAssign = updateProfileRequestSchema.safeParse({
+      displayName: 'Ada',
+      rating: 3000,
+      role: 'ADMIN',
+    });
+    expect(massAssign.success).toBe(false);
+  });
+
+  it('caps global leaderboard pageSize and validates sortBy', () => {
+    const parsed = globalLeaderboardQuerySchema.parse({
+      page: '2',
+      pageSize: '25',
+      sortBy: 'solved',
+    });
+    expect(parsed.page).toBe(2);
+    expect(parsed.pageSize).toBe(25);
+    expect(parsed.sortBy).toBe('solved');
+
+    const oversized = globalLeaderboardQuerySchema.safeParse({ pageSize: '500' });
+    expect(oversized.success).toBe(false);
+  });
+
+  it('validates contest creation schedules, problem uniqueness, and transitions', () => {
+    const badSchedule = adminCreateContestRequestSchema.safeParse({
+      slug: 'weekly-round-1',
+      title: 'Weekly Round 1',
+      startsAt: '2026-12-20T12:00:00.000Z',
+      endsAt: '2026-12-20T11:00:00.000Z',
+    });
+    expect(badSchedule.success).toBe(false);
+
+    const dupOrder = adminReplaceContestProblemsRequestSchema.safeParse({
+      problems: [
+        { problemId: '10000000-0000-4000-8000-000000000001', order: 1, points: 100 },
+        { problemId: '10000000-0000-4000-8000-000000000002', order: 1, points: 200 },
+      ],
+    });
+    expect(dupOrder.success).toBe(false);
+
+    const badAction = adminContestTransitionRequestSchema.safeParse({
+      action: 'force_start',
+    });
+    expect(badAction.success).toBe(false);
   });
 });

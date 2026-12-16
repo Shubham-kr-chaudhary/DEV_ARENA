@@ -1,4 +1,4 @@
-﻿import { randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import {
   cancelSubmissionResponseSchema,
   createRunResponseSchema,
@@ -28,6 +28,7 @@ import type {
 } from '../generated/prisma/client.js';
 import {
   isTerminalSubmissionStatus,
+  type ContestSubmissionEligibilityResult,
   type CreateSubmissionInput,
   type PaginatedResult,
   type PaginationInput,
@@ -133,10 +134,21 @@ export interface SubmissionProblemLookupPort {
   }): Promise<SupportedLanguageItemDto | null>;
 }
 
+export interface SubmissionContestLookupPort {
+  verifyContestSubmissionEligibility(
+    contestId: string,
+    userId: string,
+    problemId: string,
+    now?: Date,
+  ): Promise<ContestSubmissionEligibilityResult | null>;
+}
+
 export interface SubmissionServiceDependencies {
   readonly submissionRepository: SubmissionRepositoryPort;
   readonly problemLookup: SubmissionProblemLookupPort;
+  readonly contestLookup?: SubmissionContestLookupPort | undefined;
   readonly queuePort?: SubmissionQueuePort | undefined;
+  readonly nowFn?: (() => Date) | undefined;
 }
 
 function sanitizePublicErrorMessage(
@@ -192,12 +204,16 @@ function formatSubmissionSummaryDto(
 export class SubmissionService {
   private readonly submissionRepository: SubmissionRepositoryPort;
   private readonly problemLookup: SubmissionProblemLookupPort;
+  private readonly contestLookup: SubmissionContestLookupPort | undefined;
   private readonly queuePort: SubmissionQueuePort;
+  private readonly nowFn: () => Date;
 
   public constructor(deps: SubmissionServiceDependencies) {
     this.submissionRepository = deps.submissionRepository;
     this.problemLookup = deps.problemLookup;
+    this.contestLookup = deps.contestLookup;
     this.queuePort = deps.queuePort ?? new NoOpSubmissionQueueAdapter();
+    this.nowFn = deps.nowFn ?? (() => new Date());
   }
 
   public async createSubmission(
@@ -420,7 +436,7 @@ export class SubmissionService {
       throw new ApiHttpError(
         403,
         'FORBIDDEN',
-        'Administrator privileges are required to view other usersâ€™ submissions.',
+        'Administrator privileges are required to view other users’ submissions.',
       );
     }
 
@@ -560,6 +576,50 @@ export class SubmissionService {
           ],
         },
       );
+    }
+
+    // Enforce authoritative server-side contest eligibility for CONTEST mode submissions
+    if (params.mode === 'CONTEST') {
+      if (!params.contestId) {
+        throw new ApiHttpError(
+          400,
+          'VALIDATION_ERROR',
+          'contestId is required when submitting in CONTEST mode.',
+        );
+      }
+
+      if (this.contestLookup) {
+        const eligibility = await this.contestLookup.verifyContestSubmissionEligibility(
+          params.contestId,
+          params.actor.userId,
+          problem.id,
+          this.nowFn(),
+        );
+        if (!eligibility) {
+          throw new ApiHttpError(404, 'NOT_FOUND', 'Contest not found.');
+        }
+        if (eligibility.effectiveStatus !== 'RUNNING') {
+          throw new ApiHttpError(
+            409,
+            'CONFLICT',
+            `Contest is not accepting submissions in state: ${eligibility.effectiveStatus}.`,
+          );
+        }
+        if (!eligibility.isRegistered) {
+          throw new ApiHttpError(
+            403,
+            'FORBIDDEN',
+            'You must be registered for this contest before submitting solutions.',
+          );
+        }
+        if (!eligibility.problemInContest) {
+          throw new ApiHttpError(
+            400,
+            'VALIDATION_ERROR',
+            'Selected problem is not part of this contest.',
+          );
+        }
+      }
     }
 
     const persisted = await this.submissionRepository.createSubmission({

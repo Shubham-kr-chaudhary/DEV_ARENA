@@ -68,6 +68,7 @@ const serverConfigSchema = z
     SQS_QUEUE_URL: optionalUrlEnvSchema,
     SQS_DLQ_URL: optionalUrlEnvSchema,
     S3_BUCKET: optionalStringEnvSchema,
+    AVATAR_ALLOWED_HOSTS: optionalStringEnvSchema,
   })
   .superRefine((config, ctx) => {
     if (config.NODE_ENV === 'production') {

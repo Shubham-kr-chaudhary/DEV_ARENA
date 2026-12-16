@@ -4,7 +4,7 @@ import {
   type ApiErrorResponse,
 } from '@devarena/api-contracts';
 import { ZodError } from 'zod';
-import { RepositoryError } from '../repositories/index.js';
+import { ContestJudgingIncompleteError, RepositoryError } from '../repositories/index.js';
 
 export type HttpErrorStatusCode = 400 | 401 | 403 | 404 | 409 | 413 | 429 | 500 | 503;
 
@@ -51,6 +51,18 @@ export function normalizeToApiHttpError(error: unknown): ApiHttpError {
 
     return new ApiHttpError(400, 'VALIDATION_ERROR', 'Request validation failed.', {
       details,
+      cause: error,
+    });
+  }
+
+  if (error instanceof ContestJudgingIncompleteError) {
+    return new ApiHttpError(409, 'CONTEST_JUDGING_INCOMPLETE', error.message, {
+      details: [
+        {
+          field: 'pendingSubmissionCount',
+          message: String(error.pendingSubmissionCount),
+        },
+      ],
       cause: error,
     });
   }

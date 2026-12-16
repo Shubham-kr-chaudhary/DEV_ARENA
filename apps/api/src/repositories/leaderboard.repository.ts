@@ -1,4 +1,4 @@
-import type { PrismaClient } from '../generated/prisma/client.js';
+import type { Prisma, PrismaClient } from '../generated/prisma/client.js';
 import {
   buildPaginationMeta,
   mapPrismaRepositoryError,
@@ -6,6 +6,13 @@ import {
   type PaginatedResult,
   type PaginationInput,
 } from './types.js';
+
+export type GlobalLeaderboardSortField = 'rating' | 'solved' | 'contests';
+
+export interface GlobalLeaderboardQueryOptions {
+  readonly sortBy?: GlobalLeaderboardSortField | undefined;
+  readonly search?: string | undefined;
+}
 
 export function resolveRankTitleFromRating(rating: number): string {
   if (rating >= 2400) {
@@ -54,25 +61,64 @@ export class LeaderboardRepository {
   public constructor(private readonly prisma: PrismaClient) {}
 
   /**
-   * Queries the global leaderboard using the indexed `(rating DESC, solvedCount DESC)`
-   * columns on `Profile` to avoid expensive full-table aggregations on every request.
+   * Queries the global leaderboard from authoritative `Profile` records with
+   * deterministic total ordering (`username ASC, userId ASC` tie-breakers).
    */
   public async getGlobalLeaderboard(
     paginationInput?: PaginationInput,
+    options?: GlobalLeaderboardQueryOptions,
   ): Promise<PaginatedResult<GlobalLeaderboardEntryDto>> {
-    const pagination = normalizePagination(paginationInput);
+    const pagination = normalizePagination({
+      page: paginationInput?.page,
+      pageSize: Math.min(paginationInput?.pageSize ?? 20, 50),
+    });
+    const sortBy: GlobalLeaderboardSortField = options?.sortBy ?? 'rating';
+    const trimmedSearch = options?.search?.trim();
+
+    const where: Prisma.ProfileWhereInput = {
+      user: {
+        status: 'ACTIVE',
+      },
+      ...(trimmedSearch && trimmedSearch.length > 0
+        ? {
+            OR: [
+              { username: { contains: trimmedSearch, mode: 'insensitive' } },
+              { displayName: { contains: trimmedSearch, mode: 'insensitive' } },
+            ],
+          }
+        : {}),
+    };
+
+    const orderBy: Prisma.ProfileOrderByWithRelationInput[] =
+      sortBy === 'solved'
+        ? [
+            { solvedCount: 'desc' },
+            { rating: 'desc' },
+            { contestCount: 'desc' },
+            { username: 'asc' },
+            { userId: 'asc' },
+          ]
+        : sortBy === 'contests'
+          ? [
+              { contestCount: 'desc' },
+              { rating: 'desc' },
+              { solvedCount: 'desc' },
+              { username: 'asc' },
+              { userId: 'asc' },
+            ]
+          : [
+              { rating: 'desc' },
+              { solvedCount: 'desc' },
+              { contestCount: 'desc' },
+              { username: 'asc' },
+              { userId: 'asc' },
+            ];
 
     try {
-      const where = {
-        user: {
-          status: 'ACTIVE' as const,
-        },
-      };
-
       const [profiles, totalItems] = await Promise.all([
         this.prisma.profile.findMany({
           where,
-          orderBy: [{ rating: 'desc' }, { solvedCount: 'desc' }, { username: 'asc' }],
+          orderBy,
           skip: pagination.skip,
           take: pagination.take,
           select: {
@@ -115,6 +161,7 @@ export class LeaderboardRepository {
   /**
    * Atomically records `RatingHistory` entries and updates `Profile` rating, `maxRating`,
    * `rankTitle`, and `contestCount` inside a single PostgreSQL transaction.
+   * Preserved for explicit administrative/future rating updates.
    */
   public async applyRatingChangesAtomically(
     updates: readonly RatingUpdateEntryInput[],
