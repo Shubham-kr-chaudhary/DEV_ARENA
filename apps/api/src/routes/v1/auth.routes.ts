@@ -102,7 +102,7 @@ export function createAuthRoutes(deps: AuthRoutesDependencies): Hono {
     const rawBody = await parseJsonRequestBody(c);
     const parsedInput = loginRequestSchema.parse(rawBody);
 
-    const accountRateLimit = deps.rateLimitStore.consume(
+    const accountRateLimit = await deps.rateLimitStore.consume(
       `auth:login:account:${parsedInput.email}`,
       deps.loginRateLimitMax,
       deps.rateLimitWindowMs,

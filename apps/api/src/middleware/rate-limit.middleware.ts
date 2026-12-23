@@ -12,8 +12,81 @@ export interface RateLimitCheckResult {
 export type RateLimitConsumeResult = RateLimitCheckResult;
 
 export interface RateLimitStore {
-  consume(key: string, limit: number, windowMs: number, nowMs?: number): RateLimitCheckResult;
-  reset(key?: string): void;
+  consume(
+    key: string,
+    limit: number,
+    windowMs: number,
+    nowMs?: number,
+  ): RateLimitCheckResult | Promise<RateLimitCheckResult>;
+  reset(key?: string): void | Promise<void>;
+}
+
+/**
+ * Backend contract for distributed rate limiting (e.g. Redis sorted-set sliding window).
+ */
+export interface DistributedRateLimitBackendPort {
+  consumeWindow(
+    key: string,
+    limit: number,
+    windowMs: number,
+    nowMs: number,
+  ): Promise<RateLimitCheckResult>;
+  resetKey?(key?: string): Promise<void>;
+}
+
+/**
+ * Distributed rate-limit store wrapper with explicit fail-closed / fail-open policy
+ * when the backing store (e.g. Redis) is unreachable.
+ *
+ * Security default: `failClosed: true` so auth/admin endpoints cannot be brute-forced
+ * during a cache outage.
+ */
+export class DistributedRateLimitStore implements RateLimitStore {
+  private readonly backend: DistributedRateLimitBackendPort;
+  private readonly failClosed: boolean;
+
+  public constructor(options: {
+    readonly backend: DistributedRateLimitBackendPort;
+    readonly failClosed?: boolean | undefined;
+  }) {
+    this.backend = options.backend;
+    this.failClosed = options.failClosed ?? true;
+  }
+
+  public async consume(
+    key: string,
+    limit: number,
+    windowMs: number,
+    nowMs: number = Date.now(),
+  ): Promise<RateLimitCheckResult> {
+    try {
+      return await this.backend.consumeWindow(key, limit, windowMs, nowMs);
+    } catch {
+      const resetAtMs = nowMs + Math.min(windowMs, 60_000);
+      if (this.failClosed) {
+        return {
+          allowed: false,
+          limit,
+          remaining: 0,
+          resetAtMs,
+          retryAfterSeconds: Math.max(1, Math.ceil((resetAtMs - nowMs) / 1000)),
+        };
+      }
+      return {
+        allowed: true,
+        limit,
+        remaining: Math.max(0, limit - 1),
+        resetAtMs,
+        retryAfterSeconds: 0,
+      };
+    }
+  }
+
+  public async reset(key?: string): Promise<void> {
+    if (this.backend.resetKey) {
+      await this.backend.resetKey(key);
+    }
+  }
 }
 
 /**
@@ -139,6 +212,7 @@ export interface RateLimitMiddlewareOptions {
   readonly store: RateLimitStore;
   readonly keyResolver?: ((c: Context) => string) | undefined;
   readonly nowFn?: (() => number) | undefined;
+  readonly onRateLimited?: ((namespace: string) => void) | undefined;
 }
 
 export function createRateLimitMiddleware(options: RateLimitMiddlewareOptions): MiddlewareHandler {
@@ -149,13 +223,14 @@ export function createRateLimitMiddleware(options: RateLimitMiddlewareOptions): 
     const key = `${options.namespace}:${resolvedIdentity}`;
     const nowMs = options.nowFn ? options.nowFn() : Date.now();
 
-    const result = options.store.consume(key, options.maxRequests, options.windowMs, nowMs);
+    const result = await options.store.consume(key, options.maxRequests, options.windowMs, nowMs);
 
     c.header('RateLimit-Limit', String(result.limit));
     c.header('RateLimit-Remaining', String(result.remaining));
     c.header('RateLimit-Reset', String(Math.ceil(result.resetAtMs / 1000)));
 
     if (!result.allowed) {
+      options.onRateLimited?.(options.namespace);
       c.header('Retry-After', String(result.retryAfterSeconds));
       throw new ApiHttpError(
         429,

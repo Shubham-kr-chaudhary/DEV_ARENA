@@ -1,4 +1,4 @@
-﻿import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { hashSessionToken } from '../src/auth/index.js';
 import {
@@ -32,7 +32,7 @@ const LANG_CPP_ID = '66666666-6666-4666-8666-666666666666';
 const SESSION_COOKIE = 'devarena_session';
 const ORIGIN = 'http://localhost:3000';
 
-describe('Phase 11 â€” Contest Scoring & Tie-Breaking Engine', () => {
+describe('Phase 11 — Contest Scoring & Tie-Breaking Engine', () => {
   const startsAt = new Date('2026-12-20T10:00:00.000Z');
   const endsAt = new Date('2026-12-20T12:00:00.000Z');
   const problemPointsById = new Map<string, number>([
@@ -179,7 +179,7 @@ describe('Phase 11 â€” Contest Scoring & Tie-Breaking Engine', () => {
   });
 });
 
-describe('Phase 11 â€” Contest API, Security, Registration & Finalization', () => {
+describe('Phase 11 — Contest API, Security, Registration & Finalization', () => {
   function createContestHarness(initialNow = new Date('2026-12-20T09:00:00.000Z')) {
     let currentNow = initialNow;
     const sessions = new Map<string, ActiveSessionWithUserDto>();
@@ -511,7 +511,7 @@ describe('Phase 11 â€” Contest API, Security, Registration & Finalization',
         return { items: [], meta: { page: 1, pageSize: 20, totalItems: 0, totalPages: 0 } };
       },
       async transitionSubmissionStatus() {
-        throw new Error('Not used');
+        throw new Error('Not implemented in test mock');
       },
       async cancelSubmissionForActor() {
         return null;
