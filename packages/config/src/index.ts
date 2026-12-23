@@ -64,11 +64,14 @@ const serverConfigSchema = z
       .default(15 * 60 * 1000),
     AUTH_REGISTER_RATE_LIMIT_MAX: z.coerce.number().int().min(1).default(5),
     AUTH_LOGIN_RATE_LIMIT_MAX: z.coerce.number().int().min(1).default(10),
+    API_GLOBAL_RATE_LIMIT_MAX: z.coerce.number().int().min(10).max(10_000).default(300),
     AWS_REGION: z.string().min(1).default('ap-south-1'),
     SQS_QUEUE_URL: optionalUrlEnvSchema,
     SQS_DLQ_URL: optionalUrlEnvSchema,
     S3_BUCKET: optionalStringEnvSchema,
     AVATAR_ALLOWED_HOSTS: optionalStringEnvSchema,
+    REDIS_URL: optionalStringEnvSchema,
+    METRICS_AUTH_TOKEN: optionalStringEnvSchema,
   })
   .superRefine((config, ctx) => {
     if (config.NODE_ENV === 'production') {
@@ -97,7 +100,11 @@ const workerConfigSchema = z
     WORKER_POLL_WAIT_SECONDS: z.coerce.number().int().min(1).max(20).default(20),
     WORKER_HEALTH_PORT: z.coerce.number().int().min(1).max(65535).default(4001),
     WORKER_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(10).default(3),
-    SANDBOX_MODE: z.enum(['fail_closed', 'nsjail_linux', 'firecracker']).default('fail_closed'),
+    SANDBOX_MODE: z
+      .enum(['fail_closed', 'docker_hardened', 'nsjail_linux', 'firecracker'])
+      .default('fail_closed'),
+    SANDBOX_SECCOMP_PROFILE_PATH: z.string().min(1).default('infra/judge/seccomp-profile.json'),
+    METRICS_AUTH_TOKEN: optionalStringEnvSchema,
   })
   .superRefine((config, ctx) => {
     if (config.NODE_ENV === 'production' && !config.SQS_QUEUE_URL) {

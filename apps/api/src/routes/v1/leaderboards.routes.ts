@@ -1,4 +1,4 @@
-﻿import { globalLeaderboardQuerySchema } from '@devarena/api-contracts';
+import { globalLeaderboardQuerySchema } from '@devarena/api-contracts';
 import { Hono } from 'hono';
 import { createRateLimitMiddleware, type RateLimitStore } from '../../middleware/index.js';
 import type { LeaderboardService } from '../../services/leaderboard.service.js';

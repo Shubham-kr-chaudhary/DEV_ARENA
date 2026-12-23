@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 
 import type { AuthenticatedUserDto } from '@devarena/api-contracts';
 import Link from 'next/link';

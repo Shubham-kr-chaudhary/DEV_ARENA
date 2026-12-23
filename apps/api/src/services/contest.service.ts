@@ -1,4 +1,4 @@
-﻿import {
+import {
   adminFinalizeContestResponseSchema,
   contestDetailResponseSchema,
   contestListResponseSchema,

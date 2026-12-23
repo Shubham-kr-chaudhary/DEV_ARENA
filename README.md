@@ -94,3 +94,9 @@ pnpm dev
 - **Phase 9 (Profiles)**: `/profiles/[username]`, `/settings/profile`, privacy controls (`isPublic`, `showSubmissionHistory`), HTTPS-only `AvatarStoragePort`, authoritative stats, and source-code-free submission history.
 - **Phase 10 (Leaderboards)**: `/leaderboard` with deterministic tie-breaking and search/sort filters, plus contest standings.
 - **Phase 11 (Contests)**: `/contests`, `/contests/[slug]`, `/contests/[slug]/standings`, `/admin/contests`, server-authoritative UTC lifecycle, ICPC-style weighted scoring, Arena contest mode (`?contest=<slug>`), and safe idempotent finalization.
+
+## Phase 12 — Security Hardening, Live Sandbox & Observability
+
+- **API Hardening & Observability**: `createSecurityHeadersMiddleware`, `DistributedRateLimitStore` (fail-closed default), `createApiLogger` (automatic secret/source redaction), `StructuredSecurityAuditLogger`, and token-protected Prometheus `GET /metrics`.
+- **Judge Worker Hardened Sandbox & Probes**: `DockerHardenedSandboxExecutor` (`--network=none`, `--read-only`, `--cap-drop=ALL`, `no-new-privileges`, seccomp, cgroups/ulimits, timeout cleanup), `createSandboxExecutor`, `WorkerMetricsRegistry`, and HTTP `/health`, `/ready`, `/metrics` server on `WORKER_HEALTH_PORT`.
+- **Web Security Headers**: CSP, framing/MIME/referrer/permissions headers, and production HSTS in `apps/web/next.config.ts`.

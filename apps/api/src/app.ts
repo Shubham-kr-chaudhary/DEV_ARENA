@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import {
   authSessionResponseSchema,
   healthResponseSchema,
@@ -16,12 +16,26 @@ import {
   assertOwnershipOrAdmin,
   createCsrfProtectionMiddleware,
   createOptionalAuthMiddleware,
+  createRateLimitMiddleware,
   createRequireAdminMiddleware,
   createRequireAuthMiddleware,
+  createSecurityHeadersMiddleware,
+  DistributedRateLimitStore,
+  getAuthenticatedStateFromContext,
   InMemorySlidingWindowRateLimitStore,
+  RedisRespRateLimitBackend,
   requireAuthenticatedStateFromContext,
+  resolveClientIp,
   type RateLimitStore,
 } from './middleware/index.js';
+import {
+  ApiMetricsRegistry,
+  createApiLogger,
+  normalizeRouteGroup,
+  StructuredSecurityAuditLogger,
+  type ApiLogger,
+  type SecurityAuditLoggerPort,
+} from './observability/index.js';
 import {
   ContestRepository,
   LeaderboardRepository,
@@ -69,6 +83,13 @@ import {
 } from './services/submission.service.js';
 
 const MAX_REQUEST_BODY_BYTES = 128 * 1024; // 128 KB
+const ADMIN_MUTATION_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
+function constantTimeTokenMatch(expected: string, actual: string): boolean {
+  const expectedDigest = createHash('sha256').update(expected, 'utf8').digest();
+  const actualDigest = createHash('sha256').update(actual, 'utf8').digest();
+  return timingSafeEqual(expectedDigest, actualDigest);
+}
 
 export interface AppDependencies {
   readonly checkDatabaseReadiness?: (() => Promise<boolean>) | undefined;
@@ -86,6 +107,9 @@ export interface AppDependencies {
   readonly runRateLimitMax?: number | undefined;
   readonly config?: Partial<ServerConfig> | undefined;
   readonly rateLimitStore?: RateLimitStore | undefined;
+  readonly logger?: ApiLogger | undefined;
+  readonly metricsRegistry?: ApiMetricsRegistry | undefined;
+  readonly auditLogger?: SecurityAuditLoggerPort | undefined;
   readonly nowFn?: (() => Date) | undefined;
 }
 
@@ -124,8 +148,24 @@ export function createApp(dependencies: AppDependencies = {}): Hono {
 
   const verifyDatabase = dependencies.checkDatabaseReadiness ?? defaultDatabaseReadinessCheck;
   const isProduction = config.NODE_ENV === 'production';
-  const rateLimitStore =
-    dependencies.rateLimitStore ?? new InMemorySlidingWindowRateLimitStore({ maxKeys: 10_000 });
+  const rateLimitStore: RateLimitStore =
+    dependencies.rateLimitStore ??
+    (config.REDIS_URL
+      ? new DistributedRateLimitStore({
+          backend: new RedisRespRateLimitBackend({ redisUrl: config.REDIS_URL }),
+          failClosed: true,
+        })
+      : new InMemorySlidingWindowRateLimitStore({ maxKeys: 10_000 }));
+  const metricsRegistry = dependencies.metricsRegistry ?? new ApiMetricsRegistry();
+  const apiLogger =
+    dependencies.logger ??
+    createApiLogger(config.NODE_ENV === 'test' ? () => undefined : undefined, dependencies.nowFn);
+  const auditLogger =
+    dependencies.auditLogger ??
+    new StructuredSecurityAuditLogger({
+      logger: apiLogger,
+      nowFn: dependencies.nowFn,
+    });
 
   let resolvedUserRepository: AuthUserRepositoryPort | undefined = dependencies.userRepository;
   const getUserRepo = (): AuthUserRepositoryPort => {
@@ -364,14 +404,15 @@ export function createApp(dependencies: AppDependencies = {}): Hono {
   const csrfMiddleware = createCsrfProtectionMiddleware({
     allowedOrigin: config.CORS_ORIGIN,
   });
+  const securityHeadersMiddleware = createSecurityHeadersMiddleware({ isProduction });
+
+  app.use('*', securityHeadersMiddleware);
 
   app.use('*', async (c, next) => {
+    const startMs = Date.now();
     const requestId = randomUUID();
     c.set('requestId' as never, requestId as never);
     c.header('X-Request-Id', requestId);
-    c.header('X-Content-Type-Options', 'nosniff');
-    c.header('X-Frame-Options', 'DENY');
-    c.header('Referrer-Policy', 'strict-origin-when-cross-origin');
 
     const requestOrigin = c.req.header('origin');
     if (requestOrigin && requestOrigin === config.CORS_ORIGIN) {
@@ -399,6 +440,29 @@ export function createApp(dependencies: AppDependencies = {}): Hono {
     }
 
     await next();
+
+    const durationMs = Math.max(0, Date.now() - startMs);
+    const statusCode = c.res.status;
+    const routeGroup = normalizeRouteGroup(c.req.path);
+
+    metricsRegistry.recordHttpRequest({
+      method: c.req.method,
+      routeGroup,
+      statusCode,
+      durationMs,
+    });
+
+    if (statusCode === 429) {
+      metricsRegistry.recordRateLimitRejection(routeGroup);
+    }
+
+    apiLogger.info('http.request', {
+      requestId,
+      method: c.req.method,
+      routeGroup,
+      statusCode,
+      durationMs,
+    });
   });
 
   app.get('/health', (c) => {
@@ -448,6 +512,41 @@ export function createApp(dependencies: AppDependencies = {}): Hono {
     }
   });
 
+  app.get('/metrics', (c) => {
+    const configuredToken = config.METRICS_AUTH_TOKEN;
+    if (configuredToken) {
+      const authHeader = c.req.header('authorization') ?? '';
+      const prefix = 'Bearer ';
+      const providedToken = authHeader.startsWith(prefix) ? authHeader.slice(prefix.length) : '';
+      if (!providedToken || !constantTimeTokenMatch(configuredToken, providedToken)) {
+        throw new ApiHttpError(401, 'UNAUTHORIZED', 'Valid metrics bearer token is required.');
+      }
+    } else if (isProduction) {
+      throw new ApiHttpError(
+        403,
+        'FORBIDDEN',
+        'Metrics endpoint is disabled in production without METRICS_AUTH_TOKEN.',
+      );
+    }
+
+    c.header('Cache-Control', 'no-store');
+    c.header('Content-Type', 'text/plain; version=0.0.4; charset=utf-8');
+    return c.body(metricsRegistry.toPrometheusText(), 200);
+  });
+
+  const globalApiRateLimiter = createRateLimitMiddleware({
+    namespace: 'api:global',
+    maxRequests: config.API_GLOBAL_RATE_LIMIT_MAX,
+    windowMs: 60_000,
+    trustProxy: config.TRUST_PROXY,
+    store: rateLimitStore,
+    nowFn: dependencies.nowFn
+      ? () => (dependencies.nowFn ? dependencies.nowFn().getTime() : Date.now())
+      : undefined,
+    onRateLimited: (namespace) => metricsRegistry.recordRateLimitRejection(namespace),
+  });
+
+  app.use('/api/v1/*', globalApiRateLimiter);
   app.use('/api/v1/*', csrfMiddleware);
 
   app.route(
@@ -574,6 +673,27 @@ export function createApp(dependencies: AppDependencies = {}): Hono {
   });
 
   app.use('/api/v1/admin/*', requireAdminMiddleware);
+  app.use('/api/v1/admin/*', async (c, next) => {
+    await next();
+    if (ADMIN_MUTATION_METHODS.has(c.req.method)) {
+      const authState = getAuthenticatedStateFromContext(c);
+      const statusCode = c.res.status;
+      const outcome = statusCode >= 400 ? 'failed' : 'succeeded';
+      metricsRegistry.recordAdminAuditEvent(outcome);
+      auditLogger.record({
+        category: 'ADMIN_MUTATION',
+        action: `${c.req.method} ${c.req.path}`,
+        actorUserId: authState?.actor.userId ?? null,
+        actorRole: authState?.actor.role ?? null,
+        requestId: c.get('requestId' as never) as string | undefined,
+        clientIp: resolveClientIp(c, config.TRUST_PROXY),
+        method: c.req.method,
+        path: c.req.path,
+        statusCode,
+      });
+    }
+  });
+
   app.get('/api/v1/admin/session', (c) => {
     const authState = requireAuthenticatedStateFromContext(c);
     return c.json(
@@ -608,6 +728,20 @@ export function createApp(dependencies: AppDependencies = {}): Hono {
   app.onError((error, c) => {
     const requestId = c.get('requestId' as never) as string | undefined;
     const httpError = normalizeToApiHttpError(error);
+    if (httpError.statusCode === 403) {
+      const authState = getAuthenticatedStateFromContext(c);
+      auditLogger.record({
+        category: 'ACCESS_DENIED',
+        action: `${c.req.method} ${c.req.path}`,
+        actorUserId: authState?.actor.userId ?? null,
+        actorRole: authState?.actor.role ?? null,
+        requestId,
+        clientIp: resolveClientIp(c, config.TRUST_PROXY),
+        method: c.req.method,
+        path: c.req.path,
+        statusCode: 403,
+      });
+    }
     return c.json(buildApiErrorPayload(httpError, requestId), httpError.statusCode);
   });
 

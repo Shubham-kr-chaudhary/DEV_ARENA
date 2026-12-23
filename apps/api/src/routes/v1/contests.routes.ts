@@ -1,4 +1,4 @@
-﻿import {
+import {
   contestListQuerySchema,
   contestSlugSchema,
   contestStandingsQuerySchema,
